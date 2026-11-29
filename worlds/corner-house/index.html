@@ -1296,6 +1296,30 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return plan;
   }
 
+  function applyLaundry(plan) {
+    plan.laundry = true;
+    plan.name = { zh: '自助洗衣', en: 'LAUNDRY' };
+    plan.signStyle = 'laundry';
+    plan.signMode = 'fascia';
+    plan.signBoard = '#33251f';
+    plan.signInk = '#ffe2b8';
+    plan.neonColor = '#ffb36e';
+    plan.awningFront = false;
+    plan.awningSide = false;
+    plan.stringLights = false;
+    plan.doorFacade = 'front';
+    plan.doorBay = plan.frontBays - 1;
+    plan.balconyChance = 0;
+    plan.cat = false;
+    plan.tree = false;
+    plan.plants = false;
+    plan.balloons = false;
+    plan.bubbles = false;
+    plan.sideSign = false;
+    plan.label = '自助洗衣';
+    return plan;
+  }
+
   function makeGardenPlan(seed, r) {
     return {
       seed: seed,
@@ -1431,6 +1455,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var lastType = null;
     var lastFamily = null;
     var blockSeq = 0;
+    var laundrySeen = false;
 
     function pickFamily() {
       var r = rng(streetSeed + '|family' + lotIndex);
@@ -1444,6 +1469,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var r = rng(streetSeed + '|run' + lotIndex);
       var len = r.int(3, 5);
       var fam = pickFamily();
+      var laundryAt = -1;
+      if (!laundrySeen) {
+        laundryAt = r.int(0, len - 1);
+        laundrySeen = true;
+      } else if (r.chance(0.26)) {
+        laundryAt = r.int(0, len - 1);
+      }
       for (var i = 0; i < len; i++) {
         var left = i === 0 ? 'windows' : 'party';
         var right = i === len - 1 ? (r.chance(0.42) ? 'shop' : 'windows') : 'party';
@@ -1463,6 +1495,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           runLength: len,
           rowIndex: i
         });
+        if (i === laundryAt) applyLaundry(p);
         p.rowStart = i === 0;
         p.rowEnd = i === len - 1;
         queue.push(p);
@@ -1541,6 +1574,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   function lotLabel(plan) {
     if (!plan) return '';
+    if (plan.laundry) return '自助洗衣';
     if (plan.type === 'garden') return '街边草地';
     if (plan.type === 'sideStreet') return '横街';
     if (plan.type === 'park') return '街边公园';
@@ -1565,7 +1599,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       group: new THREE.Group(), geos: [], mats: [], tex: [],
       nightMats: [], nightSprites: [], lights: [],
       backMats: [], walkers: [], birds: [], steam: [],
-      dayGroup: null
+      laundryDrums: [], dayGroup: null
     };
   }
   function ownMat(m) { A.mats.push(m); return m; }
@@ -1651,6 +1685,53 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var x = c.getContext('2d');
     var ink = neon ? plan.neonColor : plan.signInk;
     var serif = plan.family.id !== 'teal';
+
+    if (plan.signStyle === 'laundry' && !vertical) {
+      x.fillStyle = '#2e221d';
+      x.fillRect(0, 0, w, h);
+      var woodRnd = rng(plan.seed + '|laundry-sign');
+      for (var wg = 0; wg < 40; wg++) {
+        x.fillStyle = wg % 2 ? 'rgba(255,255,255,0.022)' : 'rgba(0,0,0,0.05)';
+        x.fillRect(0, wg * 4, w, 2);
+      }
+      x.strokeStyle = 'rgba(255,205,160,0.2)';
+      x.lineWidth = 2;
+      x.strokeRect(10, 10, w - 20, h - 20);
+      x.textAlign = 'center';
+      x.textBaseline = 'middle';
+      x.save();
+      x.shadowColor = 'rgba(255,145,80,0.95)';
+      x.shadowBlur = 28;
+      x.fillStyle = '#ffe3bd';
+      x.font = '600 76px "PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif';
+      x.fillText(name, w * 0.35, h * 0.46);
+      x.restore();
+      x.save();
+      x.shadowColor = 'rgba(255,150,90,0.85)';
+      x.shadowBlur = 14;
+      x.fillStyle = '#ffcf9e';
+      x.font = '500 30px "Helvetica Neue",Arial,sans-serif';
+      x.fillText(en, w * 0.73, h * 0.46);
+      x.restore();
+      var lgrad = x.createLinearGradient(w * 0.08, 0, w * 0.92, 0);
+      lgrad.addColorStop(0, 'rgba(255,200,150,0.05)');
+      lgrad.addColorStop(0.5, 'rgba(255,214,170,0.9)');
+      lgrad.addColorStop(1, 'rgba(255,200,150,0.05)');
+      x.fillStyle = lgrad;
+      x.fillRect(w * 0.08, h * 0.8, w * 0.84, 2.5);
+      x.fillStyle = 'rgba(255,225,190,0.5)';
+      for (var dd = 0; dd < 3; dd++) {
+        x.beginPath();
+        x.arc(w * 0.5 + (dd - 1) * 18, h * 0.88, 1.8, 0, Math.PI * 2);
+        x.fill();
+      }
+      var lt = new THREE.CanvasTexture(c);
+      if ('colorSpace' in lt) lt.colorSpace = THREE.SRGBColorSpace;
+      lt.wrapS = lt.wrapT = THREE.ClampToEdgeWrapping;
+      lt.anisotropy = maxAniso;
+      A.tex.push(lt);
+      return lt;
+    }
 
     // 底板
     if (neon) {
@@ -1793,6 +1874,283 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return g;
   }
 
+  /* ---------------------------------------------------------------- 自助洗衣店 */
+
+  var laundryWallTex = null;
+  var laundryWallMat = null;
+  function getLaundryWallMat() {
+    if (!laundryWallMat) {
+      laundryWallTex = canvasTexture(512, 256, function (x, w, h) {
+        x.fillStyle = '#b3a28c';
+        x.fillRect(0, 0, w, h);
+        var tw = 96, th = 64;
+        for (var ry = 0; ry < h; ry += th) {
+          var off = ((ry / th) | 0) % 2 ? tw / 2 : 0;
+          for (var cx = -tw; cx < w + tw; cx += tw) {
+            var col = 176 + ((((cx + ry * 3) / tw) | 0) % 3) * 5;
+            x.fillStyle = 'rgb(' + col + ',' + (col - 13) + ',' + (col - 27) + ')';
+            x.fillRect(cx + off + 2, ry + 2, tw - 4, th - 4);
+          }
+        }
+        var vg = x.createLinearGradient(0, 0, 0, h);
+        vg.addColorStop(0, 'rgba(50,38,30,0.2)');
+        vg.addColorStop(0.3, 'rgba(50,38,30,0)');
+        x.fillStyle = vg;
+        x.fillRect(0, 0, w, h);
+        var wr = rng('laundry-wall');
+        for (var s = 0; s < 20; s++) {
+          x.fillStyle = 'rgba(70,52,40,0.055)';
+          x.beginPath();
+          x.arc(wr() * w, wr() * h, 2 + wr() * 8, 0, Math.PI * 2);
+          x.fill();
+        }
+      });
+      laundryWallTex.wrapS = laundryWallTex.wrapT = THREE.RepeatWrapping;
+      laundryWallTex.repeat.set(4.2, 1.1);
+      laundryWallMat = new THREE.MeshBasicMaterial({ map: laundryWallTex, color: 0xdcd1c0 });
+    }
+    return laundryWallMat;
+  }
+
+  var laundryFloorTex = null;
+  var laundryFloorMat = null;
+  function getLaundryFloorMat() {
+    if (!laundryFloorMat) {
+      laundryFloorTex = canvasTexture(256, 256, function (x, w, h) {
+        x.fillStyle = '#8b8379';
+        x.fillRect(0, 0, w, h);
+        var s = 64;
+        for (var ry = 0; ry < h; ry += s) {
+          for (var cx = 0; cx < w; cx += s) {
+            x.fillStyle = ((cx / s + ry / s) % 2) ? 'rgba(255,255,255,0.06)' : 'rgba(22,18,16,0.08)';
+            x.fillRect(cx, ry, s, s);
+            x.strokeStyle = 'rgba(45,38,34,0.35)';
+            x.lineWidth = 1.5;
+            x.strokeRect(cx + 1, ry + 1, s - 2, s - 2);
+          }
+        }
+      });
+      laundryFloorTex.repeat.set(3.5, 2.6);
+      laundryFloorMat = new THREE.MeshStandardMaterial({
+        map: laundryFloorTex, color: 0xcfc5b7, roughness: 0.9, metalness: 0
+      });
+    }
+    return laundryFloorMat;
+  }
+
+  var laundryBasics = null;
+  function getLaundryBasics() {
+    if (!laundryBasics) {
+      laundryBasics = {
+        drumBack: new THREE.MeshBasicMaterial({ color: 0x3f4954 }),
+        glass: new THREE.MeshBasicMaterial({
+          color: 0x2a3a44, transparent: true, opacity: 0.4, depthWrite: false
+        }),
+        shell: new THREE.MeshBasicMaterial({ color: 0x55555f, side: THREE.DoubleSide }),
+        clothMesh: new THREE.MeshBasicMaterial({ vertexColors: true }),
+        ledOn: new THREE.MeshBasicMaterial({ color: 0x83d7a1, toneMapped: false }),
+        ledDone: new THREE.MeshBasicMaterial({ color: 0xffab5a, toneMapped: false }),
+        ledOff: new THREE.MeshBasicMaterial({ color: 0x4a4650, toneMapped: false }),
+        ringGeo: new THREE.TorusGeometry(0.235, 0.04, 6, 18),
+        clothes: [0x8a6f5a, 0x6f7a72, 0xa08585, 0xb08a4a, 0x5b6b7a]
+      };
+    }
+    return laundryBasics;
+  }
+
+  function addWasher(x, z, floorY, r, idx, bodyCol, topCol, darkCol) {
+    var basics = getLaundryBasics();
+    var g = new THREE.Group();
+    g.position.set(x, floorY, z);
+    A.group.add(g);
+
+    // 机身合并成一个网格，减少绘制调用
+    var parts = [];
+    lifePart(parts, LIFE_GEO.box, darkCol, 0.9, 0.1, 0.62, 0, 0.05, 0);
+    lifePart(parts, LIFE_GEO.box, bodyCol, 0.9, 0.96, 0.3, 0, 0.6, -0.14);
+    lifePart(parts, LIFE_GEO.box, bodyCol, 0.12, 0.96, 0.58, -0.39, 0.6, 0);
+    lifePart(parts, LIFE_GEO.box, bodyCol, 0.12, 0.96, 0.58, 0.39, 0.6, 0);
+    lifePart(parts, LIFE_GEO.box, bodyCol, 0.9, 0.2, 0.12, 0, 0.98, 0.23);
+    lifePart(parts, LIFE_GEO.box, bodyCol, 0.9, 0.2, 0.12, 0, 0.22, 0.23);
+    lifePart(parts, LIFE_GEO.box, topCol, 0.9, 0.13, 0.6, 0, 1.11, -0.01);
+    lifePart(parts, LIFE_GEO.box, darkCol, 0.6, 0.05, 0.03, 0.08, 1.12, 0.305);
+    lifePart(parts, LIFE_GEO.box, darkCol, 0.16, 0.04, 0.03, -0.31, 1.12, 0.305);
+    lifePart(parts, basics.ringGeo, 0x4b4650, 1, 1, 1, 0, 0.6, 0.3);
+    var bodyGeo = mergeLife(parts);
+    A.geos.push(bodyGeo);
+    g.add(new THREE.Mesh(bodyGeo, LIFE_MAT));
+
+    var ledMat = idx < 3 ? basics.ledOn : (idx === 3 ? basics.ledDone : basics.ledOff);
+    addSphere(g, ledMat, 0.018, 0.018, 0.018, 0.32, 1.12, 0.308);
+
+    // 滚筒（旋转的衣物）
+    var drum = new THREE.Group();
+    drum.position.set(0, 0.6, 0.08);
+    g.add(drum);
+    var shell = new THREE.Mesh(
+      ownGeo(new THREE.CylinderGeometry(0.19, 0.19, 0.28, 14, 1, true)),
+      basics.shell
+    );
+    shell.rotation.x = Math.PI / 2;
+    drum.add(shell);
+    var back = new THREE.Mesh(ownGeo(new THREE.CircleGeometry(0.188, 16)), basics.drumBack);
+    back.position.z = -0.14;
+    drum.add(back);
+    var clothParts = [];
+    for (var k = 0; k < 4; k++) {
+      lifePart(clothParts, LIFE_GEO.ico, basics.clothes[(idx + k) % basics.clothes.length],
+        0.05, 0.05, 0.05,
+        (r() - 0.5) * 0.18, (r() - 0.5) * 0.18, (r() - 0.5) * 0.08);
+    }
+    var clothGeo = mergeLife(clothParts);
+    A.geos.push(clothGeo);
+    drum.add(new THREE.Mesh(clothGeo, basics.clothMesh));
+
+    var glass = new THREE.Mesh(ownGeo(new THREE.CircleGeometry(0.205, 18)), basics.glass);
+    glass.position.set(0, 0.6, 0.307);
+    g.add(glass);
+
+    A.laundryDrums.push({
+      drum: drum, speed: 0.55 + r() * 0.85, phase: r() * 6.28, active: idx < 3
+    });
+  }
+
+  function buildLaundryInterior(plan, shopH, floorY) {
+    var W = plan.W, D = plan.D;
+    var r = rng(plan.seed + '|laundry');
+    var zBack = -Math.min(3.1, D * 0.5);
+    var bodyCols = [0xc9bfae, 0xb3aa9d, 0x9d968d];
+    var mDark = matStd(0x2b2b30, 0.75);
+
+    // 把店堂隔浅，机器贴近玻璃
+    addBox(A.group, matStd(0x6d6152, 0.92), W - 0.4, 2.45, 0.1, -W / 2, floorY + 1.225, zBack - 0.05);
+    addPanel(A.group, getLaundryWallMat(), W - 0.5, 2.2, -W / 2, floorY + 1.1, zBack + 0.015);
+    addBox(A.group, matStd(0x3f3833, 0.9), W - 0.5, 0.16, 0.05, -W / 2, floorY + 0.08, zBack + 0.02);
+
+    var count = 5;
+    var x0 = -W + 1.15;
+    var x1 = -0.95;
+    for (var i = 0; i < count; i++) {
+      addWasher(x0 + (x1 - x0) * i / (count - 1), zBack + 0.62, floorY, r, i,
+        bodyCols[i % bodyCols.length], 0x8f887d, 0x2b2b30);
+    }
+
+    // 折叠桌、纸张与店猫
+    var tx = -W * 0.42, tz = zBack + 1.48;
+    var mTable = matStd(0x8a6a4f, 0.9);
+    addBox(A.group, mTable, 2.1, 0.07, 0.95, tx, floorY + 0.8, tz);
+    addBox(A.group, mDark, 0.07, 0.77, 0.07, tx - 0.92, floorY + 0.385, tz - 0.38);
+    addBox(A.group, mDark, 0.07, 0.77, 0.07, tx + 0.92, floorY + 0.385, tz - 0.38);
+    addBox(A.group, mDark, 0.07, 0.77, 0.07, tx - 0.92, floorY + 0.385, tz + 0.38);
+    addBox(A.group, mDark, 0.07, 0.77, 0.07, tx + 0.92, floorY + 0.385, tz + 0.38);
+    addBox(A.group, matBasic({ color: 0xe8dfcc }), 0.5, 0.02, 0.35, tx - 0.3, floorY + 0.845, tz + 0.1);
+    addBox(A.group, matBasic({ color: 0xd3c6ad }), 0.4, 0.02, 0.3, tx + 0.25, floorY + 0.845, tz - 0.08);
+    addCat(A.group, tx + 0.58, floorY + 0.87, tz + 0.03);
+
+    // 挂钟
+    var clock = new THREE.Group();
+    clock.position.set(-W * 0.22, floorY + 1.7, zBack + 0.035);
+    A.group.add(clock);
+    addPanel(clock, matBasic({ color: 0xf1e8d6 }), 0.4, 0.4, 0, 0, 0);
+    var rim = new THREE.Mesh(ownGeo(new THREE.TorusGeometry(0.222, 0.022, 5, 18)), mDark);
+    rim.position.z = 0.02;
+    clock.add(rim);
+    addBar(clock, mDark, new THREE.Vector3(0, 0, 0.02), new THREE.Vector3(0.1, 0.09, 0.02), 0.01);
+    addBar(clock, mDark, new THREE.Vector3(0, 0, 0.02), new THREE.Vector3(-0.03, 0.15, 0.02), 0.008);
+
+    // 公告板
+    var bx = -W * 0.68, by = floorY + 1.72;
+    addBox(A.group, mDark, 1.3, 0.9, 0.05, bx, by, zBack + 0.03);
+    var boardC = document.createElement('canvas');
+    boardC.width = 256; boardC.height = 160;
+    var bc = boardC.getContext('2d');
+    bc.fillStyle = '#8f7a62';
+    bc.fillRect(0, 0, 256, 160);
+    var paperCols = ['#e6dcc4', '#d8c9a8', '#c9d3c4', '#e0c8b4'];
+    for (var bp = 0; bp < 6; bp++) {
+      bc.fillStyle = paperCols[bp % paperCols.length];
+      bc.fillRect(18 + (bp % 3) * 76, 22 + ((bp / 3) | 0) * 66, 54, 46);
+      bc.fillStyle = 'rgba(60,45,35,0.3)';
+      bc.fillRect(24 + (bp % 3) * 76, 30 + ((bp / 3) | 0) * 66, 40, 2);
+      bc.fillRect(24 + (bp % 3) * 76, 38 + ((bp / 3) | 0) * 66, 30, 2);
+    }
+    var boardTex = new THREE.CanvasTexture(boardC);
+    if ('colorSpace' in boardTex) boardTex.colorSpace = THREE.SRGBColorSpace;
+    A.tex.push(boardTex);
+    addPanel(A.group, matBasic({ map: boardTex }), 1.16, 0.76, bx, by, zBack + 0.06);
+
+    // OPEN 吊牌
+    var openG = new THREE.Group();
+    openG.position.set(-0.72, floorY + 1.82, -0.9);
+    A.group.add(openG);
+    addBox(openG, mDark, 0.68, 0.36, 0.04, 0, 0, 0);
+    var openC = document.createElement('canvas');
+    openC.width = 256; openC.height = 128;
+    var oc = openC.getContext('2d');
+    oc.clearRect(0, 0, 256, 128);
+    oc.textAlign = 'center';
+    oc.textBaseline = 'middle';
+    oc.fillStyle = '#ffb15e';
+    oc.shadowColor = 'rgba(255,120,60,0.95)';
+    oc.shadowBlur = 24;
+    oc.font = '600 54px "Helvetica Neue",Arial,sans-serif';
+    oc.fillText('OPEN', 128, 64);
+    oc.shadowBlur = 0;
+    oc.strokeStyle = 'rgba(255,177,94,0.5)';
+    oc.lineWidth = 3;
+    oc.strokeRect(12, 12, 232, 104);
+    var openTex = new THREE.CanvasTexture(openC);
+    if ('colorSpace' in openTex) openTex.colorSpace = THREE.SRGBColorSpace;
+    A.tex.push(openTex);
+    var openMat = matBasic({ map: openTex, transparent: true, toneMapped: false });
+    nightMat(openMat, 0xffffff, 0x7a6a58);
+    addPanel(openG, openMat, 0.6, 0.3, 0, 0, 0.025);
+    addBar(openG, mDark, new THREE.Vector3(-0.2, 0.18, 0), new THREE.Vector3(-0.2, 0.5, 0), 0.008);
+    addBar(openG, mDark, new THREE.Vector3(0.2, 0.18, 0), new THREE.Vector3(0.2, 0.5, 0), 0.008);
+    var openGlow = matBasic({
+      map: GLOW, color: 0xffb070, transparent: true, opacity: 0.22,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+    });
+    nightMat(openGlow, undefined, undefined, 0.22, 0);
+    nightSprite(addSprite(openG, openGlow, 0, 0, 0.1, 1.5));
+
+    // 顶部灯管与夜间室内灯
+    var tubeMat = matBasic({ color: 0xfff1d2, toneMapped: false });
+    nightMat(tubeMat, 0xfff4dc, 0x9a9184);
+    addBox(A.group, tubeMat, W - 1.7, 0.045, 0.09, -W / 2, shopH - 0.98, zBack + 1.35);
+    var innerLight = new THREE.PointLight(0xfff0d2, 0, 8, 2);
+    innerLight.position.set(-W / 2, 2.35, zBack + 1.3);
+    A.group.add(innerLight);
+    nightLight(innerLight, 20);
+
+    // 靠墙的拖把与水桶
+    addCyl(A.group, matStd(0x6a7a6a, 0.9), 0.13, 0.36, -0.28, floorY + 0.18, zBack + 0.24);
+    addBar(A.group, matStd(0x8a6a4f, 0.9), new THREE.Vector3(-0.26, floorY + 0.3, zBack + 0.24),
+      new THREE.Vector3(-0.12, floorY + 1.45, zBack + 0.16), 0.018);
+  }
+
+  function addLaundrySign(plan, shopH, W) {
+    var fw = Math.min(W * 0.88, 6.7);
+    var tex = makeSignTexture(plan, false);
+    var board = matStd(new THREE.Color(plan.signBoard), 0.85);
+    var grp = new THREE.Group();
+    grp.position.set(-W / 2, shopH - 0.43, 0.13);
+    A.group.add(grp);
+    addBox(grp, board, fw + 0.18, 0.88, 0.14, 0, 0, 0);
+    var m = matBasic({ map: tex, toneMapped: false });
+    nightMat(m, 0xffffff, 0x9a8b7a);
+    addPanel(grp, m, fw, 0.74, 0, 0, 0.085);
+    var tube = matBasic({ color: 0xffd7a2, toneMapped: false });
+    nightMat(tube, 0xffe0b4, 0x5a5046);
+    addBox(grp, tube, fw * 0.94, 0.035, 0.05, 0, -0.49, 0.1);
+    var glow = matBasic({
+      map: GLOW, color: 0xffb378, transparent: true, opacity: 0.25,
+      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+    });
+    nightMat(glow, undefined, undefined, 0.25, 0);
+    nightSprite(addSprite(grp, glow, 0, 0, 0.22, 4.6));
+  }
+
   /* ---------------------------------------------------------------- 建筑主体 */
 
   function buildHouse(plan, seed) {
@@ -1878,27 +2236,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     // 内部
     addPanel(A.group, mCeil, W - 0.3, D - 0.3, -W / 2, shopH - 0.755, -D / 2, Math.PI / 2);
-    addBox(A.group, mFloor, W - 0.4, 0.06, D - 0.4, -W / 2, plinthH + 0.04, -D / 2);
-    var mInterior = matBasic({ map: BASE.interior });
-    nightMat(mInterior, 0xffffff, 0xd4d8d4);
-    addPanel(A.group, mInterior, W - 0.45, 2.32, -W / 2, 1.56, -D + 0.21);
-    addPanel(A.group, mInterior, D - 0.45, 2.32, -W + 0.21, 1.56, -D / 2, 0, Math.PI / 2);
+    if (plan.laundry) {
+      addBox(A.group, getLaundryFloorMat(), W - 0.4, 0.06, D - 0.4, -W / 2, plinthH + 0.04, -D / 2);
+      var lwMat = getLaundryWallMat();
+      addPanel(A.group, lwMat, W - 0.45, 2.32, -W / 2, 1.56, -D + 0.21);
+      addPanel(A.group, lwMat, D - 0.45, 2.32, -W + 0.21, 1.56, -D / 2, 0, Math.PI / 2);
+      buildLaundryInterior(plan, shopH, plinthH + 0.07);
+    } else {
+      addBox(A.group, mFloor, W - 0.4, 0.06, D - 0.4, -W / 2, plinthH + 0.04, -D / 2);
+      var mInterior = matBasic({ map: BASE.interior });
+      nightMat(mInterior, 0xffffff, 0xd4d8d4);
+      addPanel(A.group, mInterior, W - 0.45, 2.32, -W / 2, 1.56, -D + 0.21);
+      addPanel(A.group, mInterior, D - 0.45, 2.32, -W + 0.21, 1.56, -D / 2, 0, Math.PI / 2);
 
-    // 柜台与吊灯
-    addBox(A.group, mWood, 1.9, 0.95, 0.58, -W * 0.4, 0.86, -D * 0.52);
-    addBox(A.group, mTrim, 2.0, 0.06, 0.66, -W * 0.4, 1.36, -D * 0.52);
-    addBox(A.group, mFrame, 0.34, 0.05, 0.28, -W * 0.4, 1.42, -D * 0.52);
-    var counterBulbMat = nightMat(matBasic({ color: 0xffd9a0, toneMapped: false }), 0xffd9a0, 0x5a5a5a);
-    addSphere(A.group, counterBulbMat, 0.055, 0.055, 0.055,
-      -W * 0.4, 1.48, -D * 0.52);
-    var pendantBulbMat = nightMat(matBasic({ color: 0xffe2b0, toneMapped: false }), 0xffe2b0, 0x5a5a5a);
-    for (var pl = 0; pl < 3; pl++) {
-      var lx = -W * (0.26 + pl * 0.24);
-      var lz = -D * 0.28;
-      addBar(A.group, mDark, new THREE.Vector3(lx, shopH - 0.78, lz), new THREE.Vector3(lx, 2.32, lz), 0.012);
-      var shade = addCyl(A.group, mDark, 0.17, 0.2, lx, 2.3, lz, GEO.cone);
-      shade.rotation.x = Math.PI;
-      addSphere(A.group, pendantBulbMat, 0.06, 0.06, 0.06, lx, 2.16, lz);
+      // 柜台与吊灯
+      addBox(A.group, mWood, 1.9, 0.95, 0.58, -W * 0.4, 0.86, -D * 0.52);
+      addBox(A.group, mTrim, 2.0, 0.06, 0.66, -W * 0.4, 1.36, -D * 0.52);
+      addBox(A.group, mFrame, 0.34, 0.05, 0.28, -W * 0.4, 1.42, -D * 0.52);
+      var counterBulbMat = nightMat(matBasic({ color: 0xffd9a0, toneMapped: false }), 0xffd9a0, 0x5a5a5a);
+      addSphere(A.group, counterBulbMat, 0.055, 0.055, 0.055,
+        -W * 0.4, 1.48, -D * 0.52);
+      var pendantBulbMat = nightMat(matBasic({ color: 0xffe2b0, toneMapped: false }), 0xffe2b0, 0x5a5a5a);
+      for (var pl = 0; pl < 3; pl++) {
+        var lx = -W * (0.26 + pl * 0.24);
+        var lz = -D * 0.28;
+        addBar(A.group, mDark, new THREE.Vector3(lx, shopH - 0.78, lz), new THREE.Vector3(lx, 2.32, lz), 0.012);
+        var shade = addCyl(A.group, mDark, 0.17, 0.2, lx, 2.3, lz, GEO.cone);
+        shade.rotation.x = Math.PI;
+        addSphere(A.group, pendantBulbMat, 0.06, 0.06, 0.06, lx, 2.16, lz);
+      }
     }
 
     // 店内暖光由运行时的共享灯跟随最近店铺，避免每栋楼一盏点光。
@@ -1964,8 +2330,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var sideShop = rightMode === 'shop' ? shopFacade('side') : null;
 
     // 门头灯带：暖色窄条
-    addBox(A.group, matBasic({ color: 0xffb678, toneMapped: false }),
-      Math.min(W * 0.6, 5.2), 0.035, 0.05, -W / 2, shopH - 0.79, 0.16);
+    if (!plan.laundry) {
+      addBox(A.group, matBasic({ color: 0xffb678, toneMapped: false }),
+        Math.min(W * 0.6, 5.2), 0.035, 0.05, -W / 2, shopH - 0.79, 0.16);
+    }
 
     /* ---- 上部窗 ---- */
     function addWindow(face, u, cy, w, h, opts) {
@@ -2337,52 +2705,56 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     /* ---- 招牌 ---- */
-    var mSignBoard = matStd(new THREE.Color(plan.signBoard), 0.82);
-    var signTex = makeSignTexture(plan, false);
-    var signNeon = plan.signStyle === 'neon';
-    var fw = Math.min(W * 0.7, 4.2);
-    addSign(A.group, signTex, fw, 0.58, -W / 2, shopH - 0.4, 0.11, 0, mSignBoard, false, signNeon);
-    if (rightMode === 'shop' && plan.sideSign) {
-      addSign(A.group, signTex, Math.min(D * 0.68, 3.4), 0.55, 0.11, shopH - 0.4, -D / 2, Math.PI / 2, mSignBoard, false, signNeon);
-      addBox(A.group, mDark, 0.16, 0.05, 0.16, 0.05, shopH - 0.4, -D / 2 - Math.min(D * 0.34, 1.7));
-      addBox(A.group, mDark, 0.16, 0.05, 0.16, 0.05, shopH - 0.4, -D / 2 + Math.min(D * 0.34, 1.7));
-    }
-
-    if (plan.signMode === 'blade') {
-      var bladeTex = makeSignTexture(plan, true);
-      var bladeGlowMat = signNeon ? matBasic({
-        map: GLOW, color: new THREE.Color(plan.neonColor), transparent: true,
-        opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
-      }) : null;
-      if (rightMode === 'shop') {
-        addSign(A.group, bladeTex, 0.86, 2.86, 0.5, shopH + 1.35, -1.5, 0, mSignBoard, true, signNeon);
-        addBox(A.group, mDark, 0.54, 0.05, 0.05, 0.25, shopH + 2.55, -1.5);
-        addBox(A.group, mDark, 0.54, 0.05, 0.05, 0.25, shopH + 0.16, -1.5);
-        addBox(A.group, mDark, 0.05, 0.05, 0.6, 0.02, shopH + 2.55, -1.8);
-        addBox(A.group, mDark, 0.05, 0.05, 0.6, 0.02, shopH + 0.16, -1.8);
-        if (bladeGlowMat) nightSprite(addSprite(A.group, bladeGlowMat, 0.52, shopH + 1.35, -1.5, 3.8));
-      } else {
-        var bladeX = -W * 0.24, bladeY = shopH + 1.35, bladeZ = 0.55;
-        var bladeRoot = new THREE.Group();
-        bladeRoot.position.set(bladeX, bladeY, bladeZ);
-        bladeRoot.rotation.y = Math.PI / 2;
-        A.group.add(bladeRoot);
-        addSign(bladeRoot, bladeTex, 0.86, 2.86, 0, 0, 0, 0, mSignBoard, true, signNeon);
-        addBox(A.group, mDark, 0.06, 0.05, 0.58, bladeX, shopH + 2.55, 0.28);
-        addBox(A.group, mDark, 0.06, 0.05, 0.58, bladeX, shopH + 0.16, 0.28);
-        addBox(A.group, mDark, 0.13, 0.76, 0.13, bladeX, shopH + 1.35, 0.06);
-        if (bladeGlowMat) nightSprite(addSprite(A.group, bladeGlowMat, bladeX, bladeY, 0.62, 3.4));
+    if (plan.laundry) {
+      addLaundrySign(plan, shopH, W);
+    } else {
+      var mSignBoard = matStd(new THREE.Color(plan.signBoard), 0.82);
+      var signTex = makeSignTexture(plan, false);
+      var signNeon = plan.signStyle === 'neon';
+      var fw = Math.min(W * 0.7, 4.2);
+      addSign(A.group, signTex, fw, 0.58, -W / 2, shopH - 0.4, 0.11, 0, mSignBoard, false, signNeon);
+      if (rightMode === 'shop' && plan.sideSign) {
+        addSign(A.group, signTex, Math.min(D * 0.68, 3.4), 0.55, 0.11, shopH - 0.4, -D / 2, Math.PI / 2, mSignBoard, false, signNeon);
+        addBox(A.group, mDark, 0.16, 0.05, 0.16, 0.05, shopH - 0.4, -D / 2 - Math.min(D * 0.34, 1.7));
+        addBox(A.group, mDark, 0.16, 0.05, 0.16, 0.05, shopH - 0.4, -D / 2 + Math.min(D * 0.34, 1.7));
       }
-    } else if (plan.signMode === 'roof') {
-      var deckY = wallH + 0.18;
-      var roofSignW = Math.min(W * 0.8, 3.4);
-      var roofSignY = deckY + 1.87;
-      addBox(A.group, mDark, 0.52, 0.06, 0.44, -W / 2 - roofSignW * 0.36, deckY + 0.03, -0.85);
-      addBox(A.group, mDark, 0.52, 0.06, 0.44, -W / 2 + roofSignW * 0.36, deckY + 0.03, -0.85);
-      addBox(A.group, mFrame, 0.09, 1.6, 0.09, -W / 2 - roofSignW * 0.36, deckY + 0.8, -0.85);
-      addBox(A.group, mFrame, 0.09, 1.6, 0.09, -W / 2 + roofSignW * 0.36, deckY + 0.8, -0.85);
-      addSign(A.group, signTex, roofSignW, 0.56, -W / 2, roofSignY, -0.85, 0, mSignBoard, false, signNeon);
-      addBox(A.group, mFrame, roofSignW + 0.2, 0.06, 0.08, -W / 2, deckY + 1.58, -0.85);
+
+      if (plan.signMode === 'blade') {
+        var bladeTex = makeSignTexture(plan, true);
+        var bladeGlowMat = signNeon ? matBasic({
+          map: GLOW, color: new THREE.Color(plan.neonColor), transparent: true,
+          opacity: 0.24, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
+        }) : null;
+        if (rightMode === 'shop') {
+          addSign(A.group, bladeTex, 0.86, 2.86, 0.5, shopH + 1.35, -1.5, 0, mSignBoard, true, signNeon);
+          addBox(A.group, mDark, 0.54, 0.05, 0.05, 0.25, shopH + 2.55, -1.5);
+          addBox(A.group, mDark, 0.54, 0.05, 0.05, 0.25, shopH + 0.16, -1.5);
+          addBox(A.group, mDark, 0.05, 0.05, 0.6, 0.02, shopH + 2.55, -1.8);
+          addBox(A.group, mDark, 0.05, 0.05, 0.6, 0.02, shopH + 0.16, -1.8);
+          if (bladeGlowMat) nightSprite(addSprite(A.group, bladeGlowMat, 0.52, shopH + 1.35, -1.5, 3.8));
+        } else {
+          var bladeX = -W * 0.24, bladeY = shopH + 1.35, bladeZ = 0.55;
+          var bladeRoot = new THREE.Group();
+          bladeRoot.position.set(bladeX, bladeY, bladeZ);
+          bladeRoot.rotation.y = Math.PI / 2;
+          A.group.add(bladeRoot);
+          addSign(bladeRoot, bladeTex, 0.86, 2.86, 0, 0, 0, 0, mSignBoard, true, signNeon);
+          addBox(A.group, mDark, 0.06, 0.05, 0.58, bladeX, shopH + 2.55, 0.28);
+          addBox(A.group, mDark, 0.06, 0.05, 0.58, bladeX, shopH + 0.16, 0.28);
+          addBox(A.group, mDark, 0.13, 0.76, 0.13, bladeX, shopH + 1.35, 0.06);
+          if (bladeGlowMat) nightSprite(addSprite(A.group, bladeGlowMat, bladeX, bladeY, 0.62, 3.4));
+        }
+      } else if (plan.signMode === 'roof') {
+        var deckY = wallH + 0.18;
+        var roofSignW = Math.min(W * 0.8, 3.4);
+        var roofSignY = deckY + 1.87;
+        addBox(A.group, mDark, 0.52, 0.06, 0.44, -W / 2 - roofSignW * 0.36, deckY + 0.03, -0.85);
+        addBox(A.group, mDark, 0.52, 0.06, 0.44, -W / 2 + roofSignW * 0.36, deckY + 0.03, -0.85);
+        addBox(A.group, mFrame, 0.09, 1.6, 0.09, -W / 2 - roofSignW * 0.36, deckY + 0.8, -0.85);
+        addBox(A.group, mFrame, 0.09, 1.6, 0.09, -W / 2 + roofSignW * 0.36, deckY + 0.8, -0.85);
+        addSign(A.group, signTex, roofSignW, 0.56, -W / 2, roofSignY, -0.85, 0, mSignBoard, false, signNeon);
+        addBox(A.group, mFrame, roofSignW + 0.2, 0.06, 0.08, -W / 2, deckY + 1.58, -0.85);
+      }
     }
 
     /* ---- 雨棚 ---- */
@@ -3757,6 +4129,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (r.chance(0.42)) addBike(r.range(-8.6, -1.4), 2.92, r.chance(0.5) ? 0.16 : -0.2, r.chance(0.5));
       if (r.chance(0.3)) addBirds(-MODULE * 0.35, 2.7);
       if (t === 'row' && r.chance(0.14)) addVendor(-MODULE * 0.5, 1.7, r.pick(['fruit', 'flower', 'coffee']));
+      if (plan.laundry) {
+        var clist = [];
+        addPersonParts(clist, r, {});
+        var customer = lifeMesh(clist);
+        customer.position.set(-plan.W * 0.3, 0.42, -1.95);
+        customer.rotation.y = Math.PI;
+        customer.scale.setScalar(0.96);
+        A.dayGroup.add(customer);
+      }
     } else if (t === 'garden') {
       if (r.chance(0.7)) addWalker(-9, -1, r.range(0.9, 2.6), r.chance(0.5) ? 1 : -1, 0, { dog: r.chance(0.3) });
       if (r.chance(0.5)) addBirds(-5.5, -2.2);
@@ -3911,7 +4292,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     rows('COVER-A', brick, 2, 3);
     q.push(makeParkPlan('COVER-P0', 'COVER-P', 0, 2));
     q.push(makeParkPlan('COVER-P1', 'COVER-P', 1, 2));
+    var bStart = q.length;
     rows('COVER-B', stone, 2, 3);
+    applyLaundry(q[bStart]);
     q.push(makePlazaPlan('COVER-Z0', 'COVER-Z', 0, 2));
     q.push(makePlazaPlan('COVER-Z1', 'COVER-Z', 1, 2));
     rows('COVER-C', teal, 2, 2);
@@ -4034,6 +4417,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   function typeLabel(p) {
+    if (p.laundry) return '洗衣店';
     if (p.type === 'garden') return '草地';
     if (p.type === 'sideStreet') return '横街';
     if (p.type === 'park') return '公园';
@@ -4130,6 +4514,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         sm.sprite.position.y = sm.baseY + k2 * 1.1;
         sm.sprite.position.x = sm.x + Math.sin(t * 0.0008 + sm.phase) * 0.12;
         sm.sprite.scale.setScalar(0.55 + k2 * 0.7);
+      }
+    }
+    if (a.laundryDrums) {
+      for (var ld = 0; ld < a.laundryDrums.length; ld++) {
+        var dr = a.laundryDrums[ld];
+        if (dr.active) dr.drum.rotation.z = t * 0.001 * dr.speed + dr.phase;
       }
     }
   }
