@@ -2802,8 +2802,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     tender.add(tail);
   })();
 
-  // ---- passenger cars: three themed interiors, all enterable ----
-  var CAR_X = [3.0, -10.6, -24.2];
+  // ---- passenger cars: five themed interiors, all enterable ----
+  var CAR_X = [3.0, -10.6, -24.2, -37.8, -51.4];
   var CAR_THEMES = [
     {
       name: '客厅车', accent: '#3f7a5c', wallA: '#33262c', wallB: '#45343c',
@@ -2819,13 +2819,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       name: '卧铺车', accent: '#2f4f7a', wallA: '#2b2938', wallB: '#383647',
       seatA: '#2e4266', seatB: '#3c5680', rugA: '#1e1c26', rugB: '#26232e',
       wood: '#33313f', woodB: '#403d4e', lampCol: '#ffcf9a'
+    },
+    {
+      name: '酒吧车', accent: '#6a3f8f', wallA: '#201827', wallB: '#2b2136',
+      seatA: '#3a2450', seatB: '#4c2f6a', rugA: '#141019', rugB: '#1b1522',
+      wood: '#2a2032', woodB: '#3a2b46', lampCol: '#ff9ecb',
+      cove: '#82e2ff', ceil: '#2a2233', ceilGlow: '#2a1c3a', art: '#3b2a5c'
+    },
+    {
+      name: '茶室车', accent: '#8a6a3f', wallA: '#c9b48c', wallB: '#dbcaa6',
+      seatA: '#a8703c', seatB: '#c08a50', rugA: '#b3a269', rugB: '#c2b077',
+      wood: '#a9803f', woodB: '#c39a58', lampCol: '#ffd9a0',
+      cove: '#ffeccb', ceil: '#f3e7cd', ceilGlow: '#7a6547', art: '#c8b48a'
     }
   ];
   var cars = [];
   var carLights = [], carLampMats = [];
   var rideCarIndex = 1;
   var carParam = parseInt(params.get('car'), 10);
-  if (carParam >= 1 && carParam <= 3) rideCarIndex = carParam - 1;
+  if (carParam >= 1 && carParam <= CAR_THEMES.length) rideCarIndex = carParam - 1;
 
   function buildCar(idx) {
     var th = CAR_THEMES[idx];
@@ -2866,8 +2878,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // lower half of a full tube would hang down into the cabin as a dark
     // trough, and its outside would be what a passenger sees overhead.
     var ceilMat = new THREE.MeshStandardMaterial({
-      color: '#f4ead6', roughness: 0.9, side: THREE.BackSide,
-      emissive: '#5e4d39', emissiveIntensity: 0.42
+      color: th.ceil || '#f4ead6', roughness: 0.9, side: THREE.BackSide,
+      emissive: th.ceilGlow || '#5e4d39', emissiveIntensity: 0.42
     });
     var ceilGeo = new THREE.CylinderGeometry(1.52, 1.52, 12.4, 18, 1, true, 0, Math.PI);
     ceilGeo.rotateZ(Math.PI / 2);
@@ -2875,8 +2887,24 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var ceilMesh = new THREE.Mesh(ceilGeo, ceilMat);
     ceilMesh.position.y = 3.8;
     g.add(ceilMesh);
-    add(box(0.12, 2.4, 3.0, 6.24, 2.65, 0), th.wallA, th.wallB);
-    add(box(0.12, 2.4, 3.0, -6.24, 2.65, 0), th.wallA, th.wallB);
+    // end walls follow the carriage cross-section (rectangle plus a shallow
+    // elliptical crown) so they seal the cabin to the vaulted ceiling without
+    // poking above the roof
+    var endShape = new THREE.Shape();
+    endShape.moveTo(-1.5, 1.45);
+    endShape.lineTo(1.5, 1.45);
+    endShape.lineTo(1.5, 3.8);
+    endShape.absellipse(0, 3.8, 1.5, 0.665, 0, Math.PI, false);
+    endShape.closePath();
+    var ewA = new THREE.ExtrudeGeometry(endShape, { depth: 0.12, bevelEnabled: false, curveSegments: 14 });
+    ewA.rotateY(Math.PI / 2);
+    ewA.translate(6.18, 0, 0);
+    add(ewA, th.wallA, th.wallB);
+    var ewB = new THREE.ExtrudeGeometry(endShape, { depth: 0.12, bevelEnabled: false, curveSegments: 14 });
+    ewB.rotateY(Math.PI / 2);
+    ewB.rotateY(Math.PI);
+    ewB.translate(-6.18, 0, 0);
+    add(ewB, th.wallA, th.wallB);
 
     // rug with brass edging
     addI(box(10.4, 0.04, 2.3, 0, 1.5, 0), th.rugA, th.rugB);
@@ -2906,6 +2934,43 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(cylY(0.15, 0.19, 0.26, pp[0], 1.6, pp[1], 8), '#6a4a3a', '#7a5a48');
       addI(new THREE.ConeGeometry(0.32, 0.66, 7).translate(pp[0], 2.06, pp[1]), '#2f5a3a', '#3d6f4a');
     });
+    // brass skirting along both walls
+    addI(box(12.5, 0.06, 0.05, 0, 1.52, 1.45), brassA, brassB);
+    addI(box(12.5, 0.06, 0.05, 0, 1.52, -1.45), brassA, brassB);
+    // curtain tie-backs on every bay
+    for (var tb = -5; tb <= 5; tb += 2) {
+      [-0.72, 0.72].forEach(function (to) {
+        addI(box(0.26, 0.05, 0.07, tb + to, 2.36, 1.37), brassA, brassB);
+        addI(box(0.26, 0.05, 0.07, tb + to, 2.36, -1.37), brassA, brassB);
+      });
+    }
+    // luggage: a case and a hat box on the racks
+    [[-3.6, 1], [2.4, -1]].forEach(function (lg) {
+      addI(box(0.84, 0.3, 0.44, lg[0], 3.55, lg[1] * 1.14), '#6b4a3a', '#7d5a46');
+      addI(box(0.88, 0.04, 0.07, lg[0], 3.7, lg[1] * 1.14), brassA, brassB);
+      addI(cylY(0.15, 0.15, 0.26, lg[0] + 1.25, 3.53, lg[1] * 1.16, 10), '#c8b48a', '#d8c6a0');
+    });
+    // small potted plants on the window sills
+    [[-4.5, 1], [4.5, -1]].forEach(function (sp) {
+      addI(cylY(0.075, 0.09, 0.12, sp[0], 2.36, sp[1] * 1.37, 8), '#8a5a3a', '#9a6a48');
+      addI(new THREE.ConeGeometry(0.14, 0.24, 6).translate(sp[0], 2.54, sp[1] * 1.37), '#3d6f4a', '#4a8058');
+    });
+    // wall sconces and a framed picture on the solid middle wall. The last two
+    // cars build their own feature there (back bar / shoji), so they skip this.
+    if (idx < 3) {
+      [-1.7, 1.7].forEach(function (sx) {
+        [1, -1].forEach(function (sz) {
+          addI(box(0.09, 0.28, 0.07, sx, 2.86, sz * 1.44), brassA, brassB);
+          addI(cylY(0.09, 0.14, 0.15, sx, 3.0, sz * 1.35, 10), '#f2dcbc', '#ffe7c8');
+        });
+      });
+      addI(box(1.5, 1.0, 0.06, -0.15, 2.9, -1.43), brassA, brassB);
+      addI(box(1.36, 0.86, 0.03, -0.15, 2.9, -1.41), '#ddd3bd', '#e8dfcb');
+      addI(box(1.14, 0.64, 0.02, -0.15, 2.93, -1.4), '#9fb2bd', '#adc0ca');
+      addI(box(1.14, 0.2, 0.02, -0.15, 2.71, -1.395), '#5d7a5c', '#6a8768');
+      addI(box(1.14, 0.08, 0.02, -0.15, 2.62, -1.392), th.accent, th.accent);
+      addI(box(0.24, 0.05, 0.02, -0.15, 2.34, -1.398), brassA, brassB);
+    }
     // overhead lights: slim brass stems with small glowing opal shades
     var lampMat = new THREE.MeshStandardMaterial({
       color: '#f6e3c4', emissive: th.lampCol, emissiveIntensity: 1.7,
@@ -2933,14 +2998,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.add(il2);
     carLights.push(il2);
     // warm cove strip along the ceiling edges (unlit strip so it glows)
-    var coveMat = new THREE.MeshBasicMaterial({ color: '#ffd9a6', transparent: true, opacity: 0.85 });
+    var coveMat = new THREE.MeshBasicMaterial({ color: th.cove || '#ffd9a6', transparent: true, opacity: 0.85 });
     [1, -1].forEach(function (cz) {
       var strip = new THREE.Mesh(new THREE.BoxGeometry(11.2, 0.04, 0.08), coveMat);
       strip.position.set(0, 3.34, cz * 1.06);
       g.add(strip);
     });
 
-    // a small tea table sits just inside the passenger's view in every car
+    // a small side table sits just inside the passenger's view in the lounge;
+    // the other cars put their own signature piece there instead
+    if (idx === 0) {
     addI(box(1.1, 0.07, 0.6, 0.45, 2.02, -0.62), th.wood, th.woodB);
     addI(box(1.0, 0.04, 0.5, 0.45, 2.06, -0.62), th.rugB, th.rugA);
     addI(cylY(0.05, 0.06, 0.5, 0.02, 1.79, -0.62, 6), th.wood, th.woodB);
@@ -2952,6 +3019,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.add(tlShade);
     addI(cylY(0.075, 0.075, 0.014, 0.72, 2.055, -0.74, 10), '#e8e2d6', '#f4efe6');
     addI(cylY(0.038, 0.042, 0.07, 0.72, 2.095, -0.74, 10), '#f6f0e4', '#fffaf0');
+    }
 
     // ---- themed seating / fittings ----
     if (idx === 0) {
@@ -3010,7 +3078,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addI(cylY(0.045, 0.045, 0.28, -5.62 + bt * 0.36, 2.58, -1.16, 8), bt % 2 ? '#7a3a2a' : '#3a5a3a', bt % 2 ? '#8a4a36' : '#4a6a4a');
       }
       addI(box(0.6, 0.08, 0.5, -4.9, 2.45, -0.72), '#e2dccf', '#eee8dc');
-    } else {
+      // an intimate table for two by the aisle: white cloth, settings,
+      // wine and a candle
+      addI(box(1.2, 0.06, 0.78, 0.62, 2.03, -0.55), '#b3a186', '#c3b194');
+      addI(box(1.26, 0.2, 0.84, 0.62, 1.93, -0.55), '#e6dfd0', '#f2ece0');
+      addI(cylY(0.05, 0.06, 0.42, 0.62, 1.72, -0.55, 6), th.wood, th.woodB);
+      // drape of the cloth on the near side
+      addI(box(1.26, 0.34, 0.02, 0.62, 1.85, -0.975), '#e6dfd0', '#f2ece0');
+      // settings
+      [[0.26, -0.72], [0.98, -0.38]].forEach(function (pl) {
+        addI(cylY(0.14, 0.14, 0.02, pl[0], 2.075, pl[1], 14), '#eae4d8', '#f6f0e4');
+        addI(cylY(0.14, 0.14, 0.012, pl[0], 2.088, pl[1], 14), '#d8d2c4', '#e8e2d4');
+        addI(box(0.03, 0.01, 0.16, pl[0] - 0.2, 2.08, pl[1]), '#b8bcc2', '#ccd0d6');
+        addI(cylY(0.03, 0.035, 0.13, pl[0] + 0.2, 2.135, pl[1], 8), '#cfdde6', '#e2eef4');
+      });
+      addI(cylY(0.035, 0.045, 0.26, 0.62, 2.176, -0.55, 8), '#2f4a34', '#3d5c40');
+      addI(cylY(0.016, 0.016, 0.08, 0.62, 2.35, -0.55, 6), '#2f4a34', '#3d5c40');
+      addI(cylY(0.03, 0.03, 0.1, 0.62, 2.12, -0.55, 8), brassA, brassB);
+      addI(cylY(0.012, 0.012, 0.06, 0.62, 2.2, -0.55, 6), '#fff0c8', '#fff8e0');
+      // two chairs flanking the table
+      [[0.62, 0.28], [0.62, -1.4]].forEach(function (ch2) {
+        addI(box(0.6, 0.36, 0.5, ch2[0], 1.68, ch2[1]), th.seatA, th.seatB);
+        addI(box(0.54, 0.07, 0.44, ch2[0], 1.88, ch2[1]), th.seatB, th.seatA);
+        addI(box(0.6, 0.4, 0.08, ch2[0], 1.98, ch2[1] + (ch2[1] < -0.5 ? -0.21 : 0.21)), th.seatA, th.seatB);
+      });
+    } else if (idx === 2) {
       // sleeper: two curtained berths, a writing desk and a bookshelf
       [-3.5, 4.9].forEach(function (bx2) {
         addI(box(2.7, 0.14, 1.18, bx2, 1.88, -0.92), th.wood, th.woodB);
@@ -3037,6 +3129,129 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       // small ottoman tucked against the far wall
       addI(box(1.6, 0.38, 0.46, 0.9, 1.68, -1.22), th.seatA, th.seatB);
       addI(box(1.5, 0.09, 0.4, 0.9, 1.92, -1.22), th.seatB, th.seatA);
+      // an open suitcase on a folding luggage stand by the aisle
+      addI(box(0.9, 0.05, 0.5, 0.62, 1.9, -0.55), th.wood, th.woodB);
+      [[0.19, -0.32], [1.05, -0.32], [0.19, -0.78], [1.05, -0.78]].forEach(function (lg2) {
+        addI(box(0.045, 0.4, 0.045, lg2[0], 1.7, lg2[1]), brassA, brassB);
+      });
+      addI(box(0.72, 0.18, 0.42, 0.62, 2.0, -0.55), '#6b4a3a', '#7d5a46');
+      addI(box(0.66, 0.04, 0.34, 0.62, 2.11, -0.55), '#d8cfc0', '#e6ded2');
+      addI(box(0.3, 0.06, 0.26, 0.55, 2.15, -0.58), '#8a4a3a', '#9a5a46');
+      addI(box(0.24, 0.05, 0.22, 0.95, 2.14, -0.5), '#2f4a5a', '#3d5a6a');
+      addI(box(0.72, 0.34, 0.05, 0.62, 2.18, -0.79), '#6b4a3a', '#7d5a46');
+    } else if (idx === 3) {
+      // bar car: a mirrored back bar with bottles, a neon strip, a counter
+      // along the far window and stools in front of it
+      addI(box(2.66, 1.58, 0.08, 0.1, 2.94, -1.43), '#4a3a58', '#5a4a68');
+      addI(box(2.42, 1.34, 0.04, 0.1, 2.94, -1.4), '#8a7a9a', '#9a8aaa');
+      addI(box(2.8, 0.09, 0.12, 0.1, 3.76, -1.4), brassA, brassB);
+      addI(box(2.8, 0.09, 0.12, 0.1, 2.14, -1.4), brassA, brassB);
+      addI(box(2.3, 0.05, 0.18, 0.1, 2.24, -1.34), th.wood, th.woodB);
+      for (var barB = 0; barB < 7; barB++) {
+        addI(cylY(0.035, 0.04, 0.26, -1.0 + barB * 0.36, 2.32, -1.3, 8),
+          barB % 2 ? '#8a4a2a' : '#2f5a3a', barB % 2 ? '#9a5a38' : '#3d6a4a');
+      }
+      var neonBar = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.045, 0.045),
+        new THREE.MeshBasicMaterial({ color: th.cove || '#82e2ff' }));
+      neonBar.position.set(0.1, 3.66, -1.4);
+      g.add(neonBar);
+      var backLit = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.1),
+        new THREE.MeshBasicMaterial({ color: '#4e3c62' }));
+      backLit.position.set(0.1, 2.95, -1.39);
+      g.add(backLit);
+      // counter under the far window
+      addI(box(4.1, 0.1, 0.64, -1.3, 2.13, -1.02), '#4a3a58', '#5a4a68');
+      addI(box(4.1, 0.6, 0.12, -1.3, 1.82, -0.73), '#3a2b46', '#4a3a58');
+      addI(box(4.1, 0.06, 0.1, -1.3, 2.05, -0.71), th.seatA, th.seatB);
+      var underGlow = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.03, 0.03),
+        new THREE.MeshBasicMaterial({ color: th.cove || '#82e2ff' }));
+      underGlow.position.set(-1.3, 2.06, -0.7);
+      g.add(underGlow);
+      for (var stl = 0; stl < 3; stl++) {
+        var stx = -2.75 + stl * 1.1;
+        addI(cylY(0.055, 0.055, 0.48, stx, 1.72, -0.38, 8), '#8a8a94', '#9a9aa4');
+        addI(cylY(0.07, 0.07, 0.04, stx, 1.49, -0.38, 8), '#6a6a74', '#7a7a84');
+        addI(cylY(0.19, 0.19, 0.09, stx, 1.98, -0.38, 12), th.seatA, th.seatB);
+      }
+      // bottles, a glass and a tray on the counter
+      [[-2.95, 0.12], [-2.7, 0.22], [-0.35, 0.06]].forEach(function (bp2) {
+        addI(cylY(0.045, 0.045, 0.3, bp2[0], 2.33, -1.02 + bp2[1], 8), '#2f4a34', '#3d5c40');
+        addI(cylY(0.022, 0.022, 0.1, bp2[0], 2.52, -1.02 + bp2[1], 6), '#2f4a34', '#3d5c40');
+      });
+      addI(cylY(0.055, 0.055, 0.15, -1.9, 2.26, -0.95, 8), '#cfe0ea', '#e0eef6');
+      addI(cylY(0.16, 0.16, 0.02, -1.1, 2.19, -0.98, 12), brassA, brassB);
+      // a small round table and stool on the open side
+      addI(cylY(0.055, 0.07, 0.56, 3.4, 1.9, -0.5, 8), brassA, brassB);
+      addI(cylY(0.34, 0.34, 0.05, 3.4, 2.19, -0.5, 14), th.wood, th.woodB);
+      addI(cylY(0.16, 0.16, 0.06, 2.85, 1.98, -0.15, 12), th.seatA, th.seatB);
+      addI(cylY(0.05, 0.06, 0.42, 2.85, 1.72, -0.15, 8), '#8a8a94', '#9a9aa4');
+      addI(box(0.03, 0.34, 0.03, -1.3, 3.52, -0.9), brassA, brassB);
+      var barPend = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.1, 10, 1, true),
+        new THREE.MeshBasicMaterial({ color: '#ffd6a8', side: THREE.DoubleSide }));
+      barPend.position.set(-1.3, 3.3, -0.9);
+      g.add(barPend);
+    } else {
+      // tea room: tatami floor, shoji screens, a lacquer low table with
+      // cushions, a bonsai and glowing paper lanterns
+      addI(box(10.6, 0.04, 2.44, 0, 1.54, 0), '#b3a269', '#c2b077');
+      for (var tm2 = -4.5; tm2 <= 4.5; tm2 += 1.5) addI(box(0.035, 0.02, 2.44, tm2, 1.57, 0), '#6f5c36', '#806c44');
+      // shoji screen behind the passenger, so the window stays open
+      addI(box(4.6, 2.05, 0.06, 0, 2.55, 1.43), th.wood, th.woodB);
+      addI(box(4.36, 1.86, 0.03, 0, 2.55, 1.4), '#efe6d2', '#f7f0de');
+      for (var sj = -4; sj <= 4; sj++) addI(box(0.035, 1.86, 0.03, sj * 0.49, 2.55, 1.385), th.wood, th.woodB);
+      for (var sjf = 0; sjf < 3; sjf++) addI(box(4.36, 0.035, 0.03, 0, 1.87 + sjf * 0.62, 1.385), th.wood, th.woodB);
+      // hanging scroll and a low cabinet with a vase on the middle wall
+      // shoji screen set into the solid middle wall, with a hanging scroll
+      // in front of it (the windows either side keep the vista open)
+      addI(box(1.94, 1.98, 0.05, 0.05, 2.86, -1.44), th.wood, th.woodB);
+      addI(box(1.78, 1.82, 0.03, 0.05, 2.86, -1.42), '#efe6d2', '#f7f0de');
+      for (var sjm = -3; sjm <= 3; sjm++) addI(box(0.03, 1.82, 0.03, 0.05 + sjm * 0.26, 2.86, -1.405), th.wood, th.woodB);
+      for (var sjfm = 0; sjfm < 4; sjfm++) addI(box(1.78, 0.03, 0.03, 0.05, 2.13 + sjfm * 0.46, -1.405), th.wood, th.woodB);
+      addI(box(0.56, 1.34, 0.03, -0.42, 2.92, -1.38), '#3a2f24', '#4a3d2e');
+      addI(box(0.52, 1.3, 0.02, -0.42, 2.92, -1.365), '#efe6d2', '#f7f0de');
+      addI(box(0.2, 0.62, 0.01, -0.42, 3.0, -1.355), '#4a4038', '#585048');
+      addI(box(0.66, 0.04, 0.04, -0.42, 3.62, -1.36), '#5a4a36', '#6a5a48');
+      addI(box(1.1, 0.44, 0.42, 0.9, 1.72, -1.24), th.wood, th.woodB);
+      addI(box(1.18, 0.05, 0.48, 0.9, 1.95, -1.24), '#c39a58', '#d2ab68');
+      addI(cylY(0.09, 0.11, 0.22, 0.9, 2.08, -1.24, 8), '#5a4a3a', '#6a5a48');
+      addI(new THREE.ConeGeometry(0.16, 0.4, 6).translate(0.9, 2.3, -1.24), '#3d6f4a', '#4a8058');
+      // lacquer low table with a tea set
+      addI(box(1.5, 0.09, 0.94, 0.3, 1.8, -0.35), '#4a3428', '#5a4234');
+      addI(box(1.32, 0.05, 0.76, 0.3, 1.86, -0.35), '#6a4a38', '#7a5a46');
+      addI(cylY(0.17, 0.17, 0.02, 0.02, 1.9, -0.35, 12), '#c8b48a', '#d8c6a0');
+      addI(cylY(0.075, 0.075, 0.1, 0.02, 1.96, -0.35, 10), '#7a8a5a', '#8a9a6a');
+      addI(cylY(0.045, 0.05, 0.05, 0.52, 1.94, -0.44, 8), '#e8e2d6', '#f4efe6');
+      addI(cylY(0.045, 0.05, 0.05, 0.52, 1.94, -0.26, 8), '#e8e2d6', '#f4efe6');
+      [[-0.42, -0.35], [1.02, -0.35], [0.3, 0.22], [0.3, -0.92]].forEach(function (cu3) {
+        addI(box(0.5, 0.12, 0.5, cu3[0], 1.63, cu3[1]), '#8a4a3a', '#9a5a46');
+      });
+      // low bench under the far window
+      addI(box(2.4, 0.3, 0.5, 2.7, 1.66, -1.2), th.wood, th.woodB);
+      addI(box(2.3, 0.08, 0.44, 2.7, 1.85, -1.2), '#c2b077', '#d2c088');
+      // tea bench under the middle window, set with a tray, pot and cups
+      addI(box(3.2, 0.46, 0.52, 0.3, 1.97, -1.18), th.wood, th.woodB);
+      addI(box(3.24, 0.05, 0.56, 0.3, 2.22, -1.18), '#c39a58', '#d2ab68');
+      addI(box(0.72, 0.03, 0.4, 0.45, 2.25, -1.18), '#5a4234', '#6a5242');
+      addI(cylY(0.1, 0.11, 0.14, 0.32, 2.34, -1.18, 10), '#7a8a5a', '#8a9a6a');
+      addI(cylY(0.042, 0.048, 0.06, 0.6, 2.3, -1.22, 8), '#e8e2d6', '#f4efe6');
+      addI(cylY(0.042, 0.048, 0.06, 0.6, 2.3, -1.12, 8), '#e8e2d6', '#f4efe6');
+      var teaLan = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8),
+        new THREE.MeshBasicMaterial({ color: '#ffe6bc' }));
+      teaLan.position.set(2.5, 2.48, -1.12);
+      g.add(teaLan);
+      addI(box(0.02, 0.22, 0.02, 2.5, 2.66, -1.12), '#4a3a2a', '#5a4a36');
+      // bonsai on a stand
+      addI(box(0.5, 0.34, 0.5, -2.7, 1.68, -1.1), th.wood, th.woodB);
+      addI(cylY(0.16, 0.2, 0.16, -2.7, 1.93, -1.1, 8), '#5a4a3a', '#6a5a48');
+      addI(new THREE.ConeGeometry(0.3, 0.5, 6).translate(-2.7, 2.2, -1.1), '#3d6f4a', '#4a8058');
+      // glowing paper lanterns
+      [-3.7, 3.7].forEach(function (lx4) {
+        addI(box(0.02, 0.34, 0.02, lx4, 3.6, 0), '#4a3a2a', '#5a4a36');
+        var lan = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8),
+          new THREE.MeshBasicMaterial({ color: '#ffe6bc' }));
+        lan.position.set(lx4, 3.32, 0);
+        g.add(lan);
+      });
     }
 
     // exterior brass waist + roof lines
@@ -3178,7 +3393,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   })();
-  for (var ci = 0; ci < 3; ci++) buildCar(ci);
+  for (var ci = 0; ci < CAR_THEMES.length; ci++) buildCar(ci);
   // every vehicle is a rigid body placed on the bent centreline each frame
   var trainUnits = [loco, tender].concat(cars);
 
@@ -3407,7 +3622,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     tTheta: 1.12, tPhi: 1.38, tRadius: 72,
     fTheta: 1.25, fPhi: 1.25, fRadius: 23,
     tFTheta: 1.25, tFPhi: 1.25, tFRadius: 23,
-    yaw: -0.38, pitch: 0.04, tYaw: -0.38, tPitch: 0.04,
+    yaw: -0.4, pitch: -0.12, tYaw: -0.4, tPitch: -0.12,
     rideFov: 55, tRideFov: 55,
     dragging: false, idleTimer: 0, userZoomed: false
   };
@@ -3487,8 +3702,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var cp = Math.cos(view.pitch);
       var lx = 1.0 + Math.sin(view.yaw) * cp * 12;
       var lz = 0.5 - Math.cos(view.yaw) * cp * 12;
-      desiredPos.set(car.position.x + cyw + 0.5 * syw, 2.6 + bob, car.position.z - syw + 0.72 * cyw);
-      desiredLook.set(car.position.x + lx * cyw + lz * syw, 2.6 + bob + Math.sin(view.pitch) * 12, car.position.z - lx * syw + lz * cyw);
+      desiredPos.set(car.position.x + cyw + 0.5 * syw, 2.45 + bob, car.position.z - syw + 0.72 * cyw);
+      desiredLook.set(car.position.x + lx * cyw + lz * syw, 2.45 + bob + Math.sin(view.pitch) * 12, car.position.z - lx * syw + lz * cyw);
       desiredFov = view.rideFov;
       // the eye rides fully with the banking carriage, but a passenger keeps
       // their head mostly upright: only a quarter of the bank reaches the gaze
@@ -4401,7 +4616,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   // ride mode: step between the three themed carriages
   var carNav = document.getElementById('carNav');
   var carNameEl = document.getElementById('carName');
-  function carLabel(i) { return CAR_THEMES[i].name + ' \u00b7 ' + (i + 1) + '/3'; }
+  function carLabel(i) { return CAR_THEMES[i].name + ' \u00b7 ' + (i + 1) + '/' + CAR_THEMES.length; }
   function updateCarNav() {
     if (!carNav) return;
     carNameEl.textContent = carLabel(rideCarIndex);
@@ -4409,7 +4624,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
   function stepRideCar(d) {
     if (mode !== 'ride') setMode('ride');
-    rideCarIndex = (rideCarIndex + d + 3) % 3;
+    rideCarIndex = (rideCarIndex + d + CAR_THEMES.length) % CAR_THEMES.length;
     snapNext = true;
     view.tYaw = -0.38; view.tPitch = 0.04; view.yaw = -0.38; view.pitch = 0.04;
     updateCarNav();
