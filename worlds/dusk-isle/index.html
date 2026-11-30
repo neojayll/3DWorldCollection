@@ -186,17 +186,53 @@
   }
   .back:hover { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.5); background: rgba(64, 32, 44, 0.45); }
   .back:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.7); outline-offset: 3px; }
+  #scene:focus-visible { outline: 1px solid rgba(255, 192, 138, 0.55); outline-offset: -5px; }
+
+  .mode {
+    position: fixed;
+    right: clamp(20px, 4.5vw, 52px);
+    bottom: clamp(18px, 3.4vw, 34px);
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 64px;
+    min-height: 36px;
+    padding: 8px 16px;
+    font: inherit;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: rgba(255, 236, 217, 0.78);
+    border: 1px solid rgba(255, 196, 150, 0.22);
+    border-radius: 999px;
+    background: rgba(46, 24, 38, 0.32);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    cursor: pointer;
+    transition: color .25s ease, border-color .25s ease, background .25s ease;
+  }
+  .mode:hover { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.5); background: rgba(64, 32, 44, 0.45); }
+  .mode:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.7); outline-offset: 3px; }
+  .mode[aria-pressed="true"] { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.42); }
 
   @media (max-width: 640px) {
     .brand { letter-spacing: 0.22em; }
     .back { font-size: 10px; padding: 7px 13px; }
     .tag { font-size: 10px; letter-spacing: 0.16em; }
     .hint { font-size: 10px; letter-spacing: 0.12em; padding: 8px 16px; }
+    .desk-only { display: none; }
+    .mode { bottom: calc(clamp(18px, 3.4vw, 34px) + 48px); font-size: 10px; padding: 7px 13px; min-height: 32px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hud, .hint, #boot .inner { animation: none !important; }
+    #scene, #boot { transition: none; }
+    .back, .mode { transition: none; }
   }
 </style>
 </head>
 <body>
-  <canvas id="scene" aria-label="黄昏时分的低多边形浮空小岛 3D 场景"></canvas>
+  <canvas id="scene" tabindex="0" aria-label="黄昏时分的低多边形浮空小岛 3D 场景。拖动环视，点击木屋开关窗灯，右下角可切换星夜。"></canvas>
 
   <div class="vignette"></div>
   <div class="grain"></div>
@@ -212,7 +248,9 @@
     <div class="tag">一座悬于黄昏之上的小岛</div>
   </header>
 
-  <div class="hint"><i></i>拖拽旋转 · 滚轮缩放 · 触屏可拖动</div>
+  <div class="hint"><i></i><span class="desk-only">拖拽环视 · 滚轮 / 双指缩放 · </span>点木屋开关灯</div>
+
+  <button class="mode" id="modeBtn" type="button" aria-pressed="false" aria-label="切换到星夜">星夜</button>
 
   <div id="boot">
     <div class="inner">
@@ -241,6 +279,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var canvas = document.getElementById('scene');
   var boot = document.getElementById('boot');
   var bootText = document.getElementById('boot-text');
+  var modeBtn = document.getElementById('modeBtn');
+  var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  var reduceMotion = !!(motionQuery && motionQuery.matches);
 
   var renderer;
   try {
@@ -251,6 +292,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     });
   } catch (err) {
     if (bootText) bootText.textContent = '当前浏览器不支持 WebGL，无法渲染该场景';
+    if (modeBtn) modeBtn.hidden = true;
     return;
   }
 
@@ -857,7 +899,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   })();
 
   function windowPane(w, h, x, y, z, ry) {
-    var pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), emissiveWin);
+    var paneMat = emissiveWin.clone();
+    var pane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), paneMat);
     pane.position.set(x, y, z);
     pane.rotation.y = ry || 0;
     house.add(pane);
@@ -874,11 +917,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     f3.position.set(x, y, z + 0.02);
     f3.rotation.y = ry || 0;
     house.add(f3);
-    return pane;
+    return { mesh: pane, mat: paneMat };
   }
 
   var winFront = windowPane(0.56, 0.52, 0.68, 1.02, 1.06, 0);
   var winSide = windowPane(0.5, 0.46, 1.31, 1.0, -0.15, Math.PI / 2);
+  var winLeft = windowPane(0.5, 0.46, -1.31, 1.0, -0.15, -Math.PI / 2);
 
   // door
   var door = new THREE.Mesh(new THREE.BoxGeometry(0.58, 1.05, 0.07), timberMat);
@@ -902,13 +946,44 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   chimneyCap.position.set(0.92, 3.06, -0.42);
   house.add(chimneyCap);
 
-  // small window glow
-  var winGlow = addGlowSprite(0, 0, 0, 0.72, 0.2, '#ffb46d');
-  var winPos = new THREE.Vector3();
-  winFront.getWorldPosition(winPos);
-  winGlow.position.copy(winPos);
-  winGlow.position.y = 1.12;
-  island.add(winGlow);
+  // per-window glow so each pane can light up in sequence
+  function windowGlow(x, y, z, scale) {
+    var glow = addGlowSprite(0, 0, 0, scale, 0.2, '#ffb46d');
+    glow.position.set(x, y, z);
+    house.add(glow);
+    return glow;
+  }
+  var winGlowFront = windowGlow(0.68, 1.02, 1.15, 0.78);
+  var winGlowSide = windowGlow(1.4, 1.0, -0.15, 0.7);
+  var winGlowLeft = windowGlow(-1.4, 1.0, -0.15, 0.7);
+
+  var windowState = [
+    { mat: winFront.mat, glow: winGlowFront, normal: new THREE.Vector3(0, 0, 1), level: 1, onAt: 0, phase: 0.0 },
+    { mat: winSide.mat, glow: winGlowSide, normal: new THREE.Vector3(1, 0, 0), level: 1, onAt: 0, phase: 1.7 },
+    { mat: winLeft.mat, glow: winGlowLeft, normal: new THREE.Vector3(-1, 0, 0), level: 1, onAt: 0, phase: 3.1 }
+  ];
+  var houseOn = true;
+  var houseQuat = new THREE.Quaternion();
+  var glowWorld = new THREE.Vector3();
+  var glowDir = new THREE.Vector3();
+  var glowNormal = new THREE.Vector3();
+
+  // invisible pick volume around the whole cottage
+  var houseHit = new THREE.Mesh(
+    new THREE.BoxGeometry(3.55, 3.45, 3.45),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  houseHit.position.y = 1.5;
+  house.add(houseHit);
+
+  function toggleHouse() {
+    houseOn = !houseOn;
+    for (var i = 0; i < windowState.length; i++) {
+      windowState[i].onAt = houseOn ? (reduceMotion ? 0 : elapsed + i * 0.12) : Infinity;
+      if (reduceMotion) windowState[i].level = houseOn ? 1 : 0;
+    }
+    markInteraction();
+  }
 
   // lamp post
   var lamp = (function () {
@@ -1184,7 +1259,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   /* ------------------------------------------------------------------ */
 
   var fireflies;
-  var fireflyUniforms = { uTime: { value: 0 } };
+  var fireflyUniforms = { uTime: { value: 0 }, uGlow: { value: 1 } };
   (function () {
     var count = 150;
     var positions = new Float32Array(count * 3);
@@ -1209,6 +1284,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var mat = new THREE.ShaderMaterial({
       uniforms: {
         uTime: fireflyUniforms.uTime,
+        uGlow: fireflyUniforms.uGlow,
         uColorA: { value: new THREE.Color('#ffcf8f') },
         uColorB: { value: new THREE.Color('#ff8f56') }
       },
@@ -1240,6 +1316,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       fragmentShader: [
         'varying float vTwinkle;',
         'varying float vHue;',
+        'uniform float uGlow;',
         'uniform vec3 uColorA;',
         'uniform vec3 uColorB;',
         'void main() {',
@@ -1249,7 +1326,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         '  a = pow(a, 2.1);',
         '  vec3 col = mix(uColorA, uColorB, vHue);',
         '  col += pow(smoothstep(0.22, 0.0, d), 2.0) * 1.1;',
-        '  gl_FragColor = vec4(col, a * vTwinkle * 0.9);',
+        '  gl_FragColor = vec4(col, a * vTwinkle * 0.9 * uGlow);',
         '  #include <tonemapping_fragment>',
         '  #include <colorspace_fragment>',
         '}'
@@ -1265,10 +1342,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   /* ------------------------------------------------------------------ */
 
   var smoke = [];
+  var smokeGroup = null;
+  var smokeAmt = 1;
   (function () {
     var group = new THREE.Group();
     group.position.set(0.92, 3.14, -0.42);
     house.add(group);
+    smokeGroup = group;
     var mat0 = new THREE.SpriteMaterial({
       map: mistTex,
       color: new THREE.Color('#e9c8bd'),
@@ -1289,6 +1369,432 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   })();
 
   /* ------------------------------------------------------------------ */
+  /* waterfall                                                           */
+  /* ------------------------------------------------------------------ */
+
+  var waterfall = (function () {
+    var angle = 0.15;
+    var wx = Math.cos(angle) * 6.94;
+    var wz = Math.sin(angle) * 6.94;
+    var uniforms = { uTime: { value: 0 } };
+    var waterMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: uniforms,
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vUv = uv;',
+        '  vec3 p = position;',
+        '  p.x *= mix(0.45, 1.0, uv.y);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  float edge = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);',
+        '  float streak = sin(vUv.x * 27.0 + sin(vUv.y * 8.0 - uTime * 2.1) * 1.3) * 0.5 + 0.5;',
+        '  streak = smoothstep(0.12, 0.95, streak);',
+        '  float flow = fract(vUv.y * 2.7 - uTime * 0.55 + 10.0);',
+        '  float bright = 0.28 + 0.72 * smoothstep(0.0, 0.9, flow);',
+        '  float bottomFade = smoothstep(0.0, 0.3, vUv.y);',
+        '  float topFade = smoothstep(0.02, 0.16, vUv.y);',
+        '  vec3 col = mix(vec3(0.48, 0.62, 0.68), vec3(0.92, 0.95, 0.97), bright);',
+        '  col *= 0.78 + streak * 0.5;',
+        '  gl_FragColor = vec4(col, edge * bottomFade * topFade * (0.22 + streak * 0.32));',
+        '  #include <tonemapping_fragment>',
+        '  #include <colorspace_fragment>',
+        '}'
+      ].join('\n')
+    });
+
+    var wg = new THREE.Group();
+    var planeGeo = new THREE.PlaneGeometry(1.35, 11.5, 1, 24);
+    var planeA = new THREE.Mesh(planeGeo, waterMat);
+    planeA.position.set(wx, -5.85, wz);
+    planeA.rotation.y = Math.PI / 2 - angle;
+    wg.add(planeA);
+    var planeB = new THREE.Mesh(planeGeo, waterMat);
+    planeB.position.copy(planeA.position);
+    planeB.rotation.y = planeA.rotation.y + Math.PI / 2;
+    wg.add(planeB);
+    island.add(wg);
+
+    var lipMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#6a525c'), roughness: 1, flatShading: true
+    });
+    for (var li = 0; li < 4; li++) {
+      var lr = new THREE.Mesh(new THREE.DodecahedronGeometry(rand(0.16, 0.3), 0), lipMat);
+      var off = rand(-0.55, 0.55);
+      lr.position.set(
+        wx + Math.cos(angle + Math.PI / 2) * off,
+        rand(0.02, 0.18),
+        wz + Math.sin(angle + Math.PI / 2) * off
+      );
+      lr.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+      lr.castShadow = true;
+      island.add(lr);
+    }
+
+    var splash = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: mistTex,
+      color: new THREE.Color('#dce9f0'),
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      fog: false
+    }));
+    splash.position.set(wx, -10.1, wz);
+    splash.scale.set(4.6, 1.9, 1);
+    island.add(splash);
+
+    return { uniforms: uniforms, splash: splash };
+  })();
+
+  /* ------------------------------------------------------------------ */
+  /* birds                                                               */
+  /* ------------------------------------------------------------------ */
+
+  var birds = (function () {
+    var count = 9;
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([
+      -0.55, 0.02, 0.02, 0, 0.14, -0.1, 0, 0, 0,
+      0, 0, 0, 0, 0.14, -0.1, 0.55, 0.02, 0.02
+    ], 3));
+    geo.computeVertexNormals();
+    var mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#2f2337'),
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9
+    });
+    var mesh = new THREE.InstancedMesh(geo, mat, count);
+    mesh.frustumCulled = false;
+    island.add(mesh);
+    var items = [];
+    for (var i = 0; i < count; i++) {
+      items.push({
+        radius: rand(11.5, 17),
+        y: rand(4.2, 7.8),
+        speed: rand(0.08, 0.16) * (i % 2 ? 1 : -1),
+        phase: rand(0, Math.PI * 2),
+        flap: rand(2.2, 3.4)
+      });
+    }
+    return { mesh: mesh, items: items, dummy: new THREE.Object3D() };
+  })();
+
+  /* ------------------------------------------------------------------ */
+  /* rope bridge + companion islet                                       */
+  /* ------------------------------------------------------------------ */
+
+  var ropeBridge = (function () {
+    var angle = 0.92;
+    var dirX = Math.cos(angle);
+    var dirZ = Math.sin(angle);
+    var isletDist = 10.4;
+    var isletR = 1.85;
+    var islet = new THREE.Group();
+    islet.position.set(dirX * isletDist, 0.04, dirZ * isletDist);
+    island.add(islet);
+
+    var prof = rockProfile.map(function (p) {
+      return new THREE.Vector2(p.x * 0.29, p.y * 0.3);
+    });
+    var rg = new THREE.LatheGeometry(prof, 12);
+    jitter(rg, 0.05, 7.3);
+    rg = facetColors(rg, '#5a4350', '#85626e', function (x, y) {
+      return (y + 3.0) / 3.0 * 0.5 + rnd() * 0.45;
+    });
+    var rock = new THREE.Mesh(rg, rockMat);
+    rock.castShadow = true;
+    rock.receiveShadow = true;
+    islet.add(rock);
+
+    var capMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#7d9452'), roughness: 0.95, flatShading: true
+    });
+    var cap = new THREE.Mesh(new THREE.CircleGeometry(isletR, 14), capMat);
+    cap.rotation.x = -Math.PI / 2;
+    cap.position.y = 0.07;
+    cap.receiveShadow = true;
+    islet.add(cap);
+
+    var stoneMat2 = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#77666b'), roughness: 1, flatShading: true
+    });
+    for (var si = 0; si < 3; si++) {
+      var st = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(0.12, 0.22), 0), stoneMat2);
+      var sa = rand(0, Math.PI * 2);
+      st.position.set(Math.cos(sa) * rand(0.9, 1.45), 0.13, Math.sin(sa) * rand(0.9, 1.45));
+      st.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3));
+      st.castShadow = true;
+      islet.add(st);
+    }
+
+    var isletPine = pineTree(0.52);
+    isletPine.position.set(-0.55, 0.06, 0.35);
+    isletPine.rotation.y = rand(0, Math.PI * 2);
+    islet.add(isletPine);
+
+    var stele = new THREE.Group();
+    stele.position.set(0.38, 0.06, -0.35);
+    stele.rotation.y = -(Math.PI / 2 + angle);
+    islet.add(stele);
+    var steleMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#877b80'), roughness: 0.95, flatShading: true
+    });
+    var steleBody = new THREE.Mesh(new THREE.BoxGeometry(0.42, 1.05, 0.16), steleMat);
+    steleBody.position.y = 0.525;
+    steleBody.castShadow = true;
+    stele.add(steleBody);
+    var runeMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#ffc38a'), transparent: true, opacity: 0.92
+    });
+    var rune = new THREE.Mesh(new THREE.PlaneGeometry(0.14, 0.5), runeMat);
+    rune.position.set(0, 0.55, 0.085);
+    stele.add(rune);
+    var steleGlow = addGlowSprite(0, 0.6, 0.12, 0.9, 0.35, '#ffb36b');
+    steleGlow.material.depthTest = true;
+    stele.add(steleGlow);
+    var steleLight = new THREE.PointLight(new THREE.Color('#ffb36b'), 7, 7, 2);
+    steleLight.position.set(0, 0.9, 0.15);
+    stele.add(steleLight);
+
+    var startR = 6.55;
+    var startY = groundH(dirX * startR, dirZ * startR) + 0.52;
+    var endR = isletDist - isletR + 0.05;
+    var start = new THREE.Vector3(dirX * startR, startY, dirZ * startR);
+    var end = new THREE.Vector3(dirX * endR, 0.52, dirZ * endR);
+    var mid = start.clone().add(end).multiplyScalar(0.5);
+    mid.y = Math.min(start.y, end.y) - 0.4;
+    var curve = new THREE.CatmullRomCurve3([start, mid, end]);
+
+    var plankMesh = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.94, 0.06, 0.17),
+      new THREE.MeshStandardMaterial({ color: new THREE.Color('#7a5745'), roughness: 0.95, flatShading: true }),
+      14
+    );
+    var dummy = new THREE.Object3D();
+    var look = new THREE.Vector3();
+    for (var pi = 0; pi < 14; pi++) {
+      var pt = 0.04 + (pi / 13) * 0.92;
+      var cp = curve.getPoint(pt);
+      var ct = curve.getTangent(pt);
+      dummy.position.copy(cp);
+      look.copy(cp).add(ct);
+      dummy.lookAt(look);
+      dummy.updateMatrix();
+      plankMesh.setMatrixAt(pi, dummy.matrix);
+    }
+    plankMesh.instanceMatrix.needsUpdate = true;
+    plankMesh.castShadow = true;
+    plankMesh.receiveShadow = true;
+    island.add(plankMesh);
+
+    var perpX = Math.cos(angle + Math.PI / 2);
+    var perpZ = Math.sin(angle + Math.PI / 2);
+    var ropeMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#c9a274'), roughness: 0.92
+    });
+    [-0.46, 0.46].forEach(function (off) {
+      var pts = [start, mid, end].map(function (p) {
+        return new THREE.Vector3(p.x + perpX * off, p.y + 0.62, p.z + perpZ * off);
+      });
+      var rc = new THREE.CatmullRomCurve3(pts);
+      var tube = new THREE.Mesh(new THREE.TubeGeometry(rc, 18, 0.022, 4, false), ropeMat);
+      tube.castShadow = true;
+      island.add(tube);
+    });
+
+    var postMat = new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#6b4a38'), roughness: 0.95, flatShading: true
+    });
+    [start, end].forEach(function (p) {
+      [-0.46, 0.46].forEach(function (off) {
+        var post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.045, 0.8, 5), postMat);
+        post.position.set(p.x + perpX * off, p.y + 0.3, p.z + perpZ * off);
+        post.castShadow = true;
+        island.add(post);
+      });
+    });
+
+    return { islet: islet, light: steleLight, rune: rune, glow: steleGlow };
+  })();
+
+  /* ------------------------------------------------------------------ */
+  /* night mode                                                          */
+  /* ------------------------------------------------------------------ */
+
+  var night = false;
+  var nightAmt = 0;
+  var nightTarget = 0;
+
+  var SKY_DUSK = {
+    top: new THREE.Color('#170c2c'),
+    mid: new THREE.Color('#83305f'),
+    horizon: new THREE.Color('#f2763c'),
+    sun: new THREE.Color('#ffc086'),
+    below: new THREE.Color('#241131')
+  };
+  var SKY_NIGHT = {
+    top: new THREE.Color('#05070f'),
+    mid: new THREE.Color('#151a34'),
+    horizon: new THREE.Color('#33324f'),
+    sun: new THREE.Color('#b9ccff'),
+    below: new THREE.Color('#0a0a15')
+  };
+  var FOG_DUSK = new THREE.Color('#b1787a');
+  var FOG_NIGHT = new THREE.Color('#171528');
+  var BG_DUSK = new THREE.Color('#241a33');
+  var BG_NIGHT = new THREE.Color('#070710');
+  var SUN_DUSK = new THREE.Color('#ffb277');
+  var SUN_NIGHT = new THREE.Color('#8fa8e8');
+  var HEMI_SKY_DUSK = new THREE.Color('#ffc8a6');
+  var HEMI_SKY_NIGHT = new THREE.Color('#5c6ea8');
+  var HEMI_GND_DUSK = new THREE.Color('#64424a');
+  var HEMI_GND_NIGHT = new THREE.Color('#151222');
+  var FILL_DUSK = new THREE.Color('#a8bce8');
+  var FILL_NIGHT = new THREE.Color('#7f92d6');
+  var ROCK_DUSK = new THREE.Color('#cf7f68');
+  var ROCK_NIGHT = new THREE.Color('#6a5a94');
+  var SUN_HALO_DUSK = new THREE.Color('#ff9f5c');
+  var SUN_HALO_NIGHT = new THREE.Color('#9fb6ff');
+  var SUN_CORE_DUSK = new THREE.Color('#ffd3a1');
+  var SUN_CORE_NIGHT = new THREE.Color('#e6efff');
+  var CLOUD_NIGHT = new THREE.Color('#443a5e');
+  var MIST_NIGHT = new THREE.Color('#6f6488');
+
+  var cloudTints = [];
+  clouds.forEach(function (c) {
+    c.mesh.traverse(function (o) {
+      if (o.material && o.material.map === cloudTex) {
+        cloudTints.push({ mat: o.material, color: o.material.color.clone(), opacity: o.material.opacity });
+      }
+    });
+  });
+  var mistTints = [];
+  mists.forEach(function (m) {
+    mistTints.push({ mat: m.sprite.material, color: m.sprite.material.color.clone(), opacity: m.sprite.material.opacity });
+  });
+
+  var moon = addGlowSprite(sunPos.x, sunPos.y, sunPos.z, 9, 0, '#e6efff');
+  moon.material.depthTest = true;
+  moon.renderOrder = 0;
+  moon.visible = false;
+  scene.add(moon);
+
+  var nightFireflies = (function () {
+    var count = 28;
+    var base = new Float32Array(count * 3);
+    var pos = new Float32Array(count * 3);
+    var phase = new Float32Array(count);
+    for (var i = 0; i < count; i++) {
+      var a = rand(0, Math.PI * 2);
+      var r = rand(2.0, 6.2);
+      base[i * 3] = Math.cos(a) * r;
+      base[i * 3 + 1] = rand(0.5, 3.6);
+      base[i * 3 + 2] = Math.sin(a) * r;
+      pos[i * 3] = base[i * 3];
+      pos[i * 3 + 1] = base[i * 3 + 1];
+      pos[i * 3 + 2] = base[i * 3 + 2];
+      phase[i] = rand(0, Math.PI * 2);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    var m = new THREE.PointsMaterial({
+      map: glowTex,
+      color: new THREE.Color('#ffd6a0'),
+      size: 0.36,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
+    });
+    var points = new THREE.Points(g, m);
+    points.frustumCulled = false;
+    points.visible = false;
+    island.add(points);
+    return { points: points, base: base, phase: phase, count: count };
+  })();
+
+  function applyNight(k) {
+    skyMat.uniforms.uTop.value.lerpColors(SKY_DUSK.top, SKY_NIGHT.top, k);
+    skyMat.uniforms.uMid.value.lerpColors(SKY_DUSK.mid, SKY_NIGHT.mid, k);
+    skyMat.uniforms.uHorizon.value.lerpColors(SKY_DUSK.horizon, SKY_NIGHT.horizon, k);
+    skyMat.uniforms.uSun.value.lerpColors(SKY_DUSK.sun, SKY_NIGHT.sun, k);
+    skyMat.uniforms.uBelow.value.lerpColors(SKY_DUSK.below, SKY_NIGHT.below, k);
+    scene.background.lerpColors(BG_DUSK, BG_NIGHT, k);
+    scene.fog.color.lerpColors(FOG_DUSK, FOG_NIGHT, k);
+    scene.fog.density = 0.0065 + 0.0025 * k;
+
+    sunLight.color.lerpColors(SUN_DUSK, SUN_NIGHT, k);
+    sunLight.intensity = 5.2 - 4.3 * k;
+    hemi.color.lerpColors(HEMI_SKY_DUSK, HEMI_SKY_NIGHT, k);
+    hemi.groundColor.lerpColors(HEMI_GND_DUSK, HEMI_GND_NIGHT, k);
+    hemi.intensity = 0.85 - 0.38 * k;
+    fill.color.lerpColors(FILL_DUSK, FILL_NIGHT, k);
+    fill.intensity = 0.62 + 0.3 * k;
+    rockFill.color.lerpColors(ROCK_DUSK, ROCK_NIGHT, k);
+    rockFill.intensity = 58 - 30 * k;
+
+    stars.material.opacity = 0.55 + 0.4 * k;
+    stars.material.size = 1.7 + 0.5 * k;
+    sunHalo.material.color.lerpColors(SUN_HALO_DUSK, SUN_HALO_NIGHT, k);
+    sunHalo.material.opacity = 0.2 + 0.1 * k;
+    sunCore.material.color.lerpColors(SUN_CORE_DUSK, SUN_CORE_NIGHT, k);
+    sunCore.material.opacity = 0.38 + 0.3 * k;
+    moon.visible = k > 0.01;
+    moon.material.opacity = k * 0.75;
+
+    fireflyUniforms.uGlow.value = 1 + k * 0.9;
+    nightFireflies.points.material.opacity = k * 0.9;
+    nightFireflies.points.visible = k > 0.01;
+    renderer.toneMappingExposure = 1.05 - 0.08 * k;
+
+    for (var i = 0; i < cloudTints.length; i++) {
+      var ct = cloudTints[i];
+      ct.mat.color.copy(ct.color).lerp(CLOUD_NIGHT, k * 0.9);
+      ct.mat.opacity = ct.opacity * (1 - 0.55 * k);
+    }
+    for (var j = 0; j < mistTints.length; j++) {
+      var mt = mistTints[j];
+      mt.mat.color.copy(mt.color).lerp(MIST_NIGHT, k * 0.75);
+    }
+  }
+
+  function toggleNight() {
+    night = !night;
+    nightTarget = night ? 1 : 0;
+    if (modeBtn) {
+      modeBtn.textContent = night ? '黄昏' : '星夜';
+      modeBtn.setAttribute('aria-pressed', night ? 'true' : 'false');
+      modeBtn.setAttribute('aria-label', night ? '切换回黄昏' : '切换到星夜');
+    }
+    markInteraction();
+  }
+
+  if (motionQuery) {
+    var onMotionChange = function () {
+      reduceMotion = motionQuery.matches;
+      if (reduceMotion) {
+        nightAmt = nightTarget;
+        applyNight(nightAmt);
+      }
+    };
+    if (motionQuery.addEventListener) motionQuery.addEventListener('change', onMotionChange);
+    else if (motionQuery.addListener) motionQuery.addListener(onMotionChange);
+  }
+
+  applyNight(0);
+
+  /* ------------------------------------------------------------------ */
   /* camera controls                                                     */
   /* ------------------------------------------------------------------ */
   var view = {
@@ -1302,18 +1808,41 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   };
   var pointerMap = {};
   var lastPinch = 0;
+  var downX = 0;
+  var downY = 0;
+  var downTime = 0;
+  var moved = 0;
+  var multiTouch = false;
+  var raycaster = new THREE.Raycaster();
+  var ndc = new THREE.Vector2();
 
   function markInteraction() {
     view.idleTimer = 0;
   }
 
+  function handleTap(clientX, clientY) {
+    var rect = canvas.getBoundingClientRect();
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    if (raycaster.intersectObject(houseHit, false).length) toggleHouse();
+  }
+
   canvas.addEventListener('pointerdown', function (e) {
     pointerMap[e.pointerId] = { x: e.clientX, y: e.clientY };
     canvas.setPointerCapture(e.pointerId);
-    view.dragging = true;
-    view.lastX = e.clientX;
-    view.lastY = e.clientY;
-    if (Object.keys(pointerMap).length === 2) {
+    var count = Object.keys(pointerMap).length;
+    if (count === 1) {
+      downX = e.clientX;
+      downY = e.clientY;
+      downTime = performance.now();
+      moved = 0;
+      multiTouch = false;
+      view.dragging = true;
+      view.lastX = e.clientX;
+      view.lastY = e.clientY;
+    } else if (count === 2) {
+      multiTouch = true;
       var ids = Object.keys(pointerMap);
       lastPinch = Math.hypot(pointerMap[ids[0]].x - pointerMap[ids[1]].x, pointerMap[ids[0]].y - pointerMap[ids[1]].y);
     }
@@ -1333,9 +1862,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         view.userZoomed = true;
       }
       lastPinch = d;
+      multiTouch = true;
     } else if (view.dragging) {
       var dx = e.clientX - view.lastX;
       var dy = e.clientY - view.lastY;
+      moved += Math.abs(dx) + Math.abs(dy);
       view.tTheta += dx * 0.0055;
       view.tPhi = clamp(view.tPhi - dy * 0.0045, 0.42, 1.5);
       view.lastX = e.clientX;
@@ -1344,18 +1875,26 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     markInteraction();
   });
 
-  function endPointer(e) {
+  function endPointer(e, allowTap) {
+    var wasLast = Object.keys(pointerMap).length === 1;
+    var tapX = e.clientX;
+    var tapY = e.clientY;
     delete pointerMap[e.pointerId];
     if (Object.keys(pointerMap).length === 0) {
       view.dragging = false;
       canvas.style.cursor = 'grab';
+      if (allowTap && wasLast && !multiTouch && moved < 8 && performance.now() - downTime < 650) {
+        handleTap(tapX, tapY);
+      }
     }
     lastPinch = 0;
     markInteraction();
   }
-  canvas.addEventListener('pointerup', endPointer);
-  canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('pointerleave', function (e) { if (view.dragging && !canvas.hasPointerCapture(e.pointerId)) endPointer(e); });
+  canvas.addEventListener('pointerup', function (e) { endPointer(e, true); });
+  canvas.addEventListener('pointercancel', function (e) { endPointer(e, false); });
+  canvas.addEventListener('pointerleave', function (e) {
+    if (view.dragging && !canvas.hasPointerCapture(e.pointerId)) endPointer(e, false);
+  });
 
   canvas.addEventListener('wheel', function (e) {
     e.preventDefault();
@@ -1365,6 +1904,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }, { passive: false });
 
   canvas.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  canvas.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleHouse();
+    } else if (e.key === 'n' || e.key === 'N') {
+      toggleNight();
+    }
+  });
+
+  if (modeBtn) modeBtn.addEventListener('click', toggleNight);
 
   /* ------------------------------------------------------------------ */
   /* resize                                                              */
@@ -1394,14 +1944,26 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   /* ------------------------------------------------------------------ */
   var clock = new THREE.Clock();
   var elapsed = 0;
+  var motionT = 0;
   var firstFrame = true;
+  var running = false;
+  var rafId = 0;
 
   function animate() {
-    requestAnimationFrame(animate);
+    if (!running) return;
 
     var dt = Math.min(clock.getDelta(), 0.05);
     elapsed += dt;
-    var t = elapsed;
+    if (!reduceMotion) motionT += dt;
+    var t = motionT;
+
+    // dusk / night blend
+    if (nightAmt !== nightTarget) {
+      if (reduceMotion) nightAmt = nightTarget;
+      else nightAmt += (nightTarget - nightAmt) * (1 - Math.exp(-dt * 2.8));
+      if (Math.abs(nightAmt - nightTarget) < 0.001) nightAmt = nightTarget;
+    }
+    applyNight(nightAmt);
 
     // gentle float of the whole island
     island.position.y = Math.sin(t * 0.42) * 0.14;
@@ -1410,62 +1972,123 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // clouds
     for (var i = 0; i < clouds.length; i++) {
       var c = clouds[i];
-      c.angle += c.speed * dt;
+      if (!reduceMotion) c.angle += c.speed * dt;
       c.mesh.position.x = Math.cos(c.angle) * c.radius;
       c.mesh.position.z = Math.sin(c.angle) * c.radius;
       c.mesh.position.y = c.y + Math.sin(t * 0.3 + c.bob) * 0.6;
-      c.mesh.rotation.y += dt * 0.02;
+      if (!reduceMotion) c.mesh.rotation.y += dt * 0.02;
     }
 
     // mist drift
     for (var m = 0; m < mists.length; m++) {
       var mi = mists[m];
-      mi.angle += mi.speed * dt;
+      if (!reduceMotion) mi.angle += mi.speed * dt;
       mi.sprite.position.x = Math.cos(mi.angle) * mi.radius;
       mi.sprite.position.z = Math.sin(mi.angle) * mi.radius;
       mi.sprite.position.y = mi.baseY + Math.sin(t * 0.25 + mi.phase) * 0.5;
-      mi.sprite.material.opacity = 0.06 + 0.05 * (0.5 + 0.5 * Math.sin(t * 0.3 + mi.phase));
+      mi.sprite.material.opacity = (0.06 + 0.05 * (0.5 + 0.5 * Math.sin(t * 0.3 + mi.phase))) * (1 - 0.4 * nightAmt);
     }
 
     // floating shards
     for (var s = 0; s < shards.length; s++) {
       var sh = shards[s];
       sh.mesh.position.y = sh.base.y + Math.sin(t * 0.6 + sh.phase) * sh.amp;
-      sh.mesh.rotation.y += sh.spin * dt;
-      sh.mesh.rotation.x += sh.spin * dt * 0.6;
+      if (!reduceMotion) {
+        sh.mesh.rotation.y += sh.spin * dt;
+        sh.mesh.rotation.x += sh.spin * dt * 0.6;
+      }
     }
 
-    // water
+    // water / fireflies / waterfall
     if (pond.waterMat) pond.waterMat.uniforms.uTime.value = t;
-
-    // fireflies
     fireflyUniforms.uTime.value = t;
+    waterfall.uniforms.uTime.value = t;
+    waterfall.splash.material.opacity = 0.12 + 0.04 * Math.sin(t * 1.3 + 0.7);
+
+    // window lights (sequence on, quick fade off)
+    house.getWorldQuaternion(houseQuat);
+    var levelSum = 0;
+    for (var wi = 0; wi < windowState.length; wi++) {
+      var ws = windowState[wi];
+      var lit = houseOn && elapsed >= ws.onAt;
+      var goal = lit ? 1 : 0;
+      if (reduceMotion) {
+        ws.level = goal;
+      } else {
+        ws.level += (goal - ws.level) * (1 - Math.exp(-dt * 10));
+        if (ws.level < 0.004) ws.level = 0;
+      }
+      var wflick = reduceMotion ? 1 : 1 + Math.sin(t * 1.7 + ws.phase) * 0.05;
+      ws.mat.emissiveIntensity = (0.12 + ws.level * 1.9) * (1 + nightAmt * 0.35) * wflick;
+      ws.glow.material.opacity = ws.level * (0.18 + nightAmt * 0.1) * wflick;
+      ws.glow.getWorldPosition(glowWorld);
+      glowDir.copy(camera.position).sub(glowWorld).normalize();
+      glowNormal.copy(ws.normal).applyQuaternion(houseQuat).normalize();
+      ws.glow.visible = ws.level > 0.01 && glowDir.dot(glowNormal) > 0.08;
+      levelSum += ws.level;
+    }
+    houseLight.intensity = (levelSum / windowState.length) * (14 + nightAmt * 8);
 
     // lamp flicker
-    var flicker = 1 + Math.sin(t * 6.8) * 0.045 + Math.sin(t * 11.3 + 1.2) * 0.03;
-    lamp.light.intensity = 26 * flicker;
-    lamp.halo.material.opacity = 0.40 * flicker;
-    lamp.core.material.opacity = 0.58 * flicker;
-    lamp.lantern.material.emissiveIntensity = 2.3 * flicker;
-    winFront.material.emissiveIntensity = 1.85 + Math.sin(t * 1.7) * 0.12;
-    winSide.material.emissiveIntensity = 1.8 + Math.sin(t * 1.7 + 0.8) * 0.1;
-    winGlow.material.opacity = 0.18 + Math.sin(t * 1.7) * 0.035;
+    var flicker = reduceMotion ? 1 : 1 + Math.sin(t * 6.8) * 0.045 + Math.sin(t * 11.3 + 1.2) * 0.03;
+    lamp.light.intensity = (26 + nightAmt * 10) * flicker;
+    lamp.halo.material.opacity = (0.40 + nightAmt * 0.08) * flicker;
+    lamp.core.material.opacity = (0.58 + nightAmt * 0.06) * flicker;
+    lamp.lantern.material.emissiveIntensity = (2.3 + nightAmt * 0.8) * flicker;
+
+    // companion islet rune
+    var runePulse = reduceMotion ? 1 : 1 + Math.sin(t * 1.9 + 1.1) * 0.12;
+    ropeBridge.light.intensity = (7 + nightAmt * 4) * runePulse;
+    ropeBridge.rune.material.opacity = (0.62 + nightAmt * 0.18) * runePulse;
+    ropeBridge.glow.material.opacity = (0.3 + nightAmt * 0.15) * runePulse;
 
     // smoke puffs
+    if (reduceMotion) smokeAmt = houseOn ? 1 : 0;
+    else smokeAmt += ((houseOn ? 1 : 0) - smokeAmt) * (1 - Math.exp(-dt * 3.2));
+    if (smokeGroup) smokeGroup.visible = smokeAmt > 0.01;
     for (var p = 0; p < smoke.length; p++) {
       var sm = smoke[p];
-      sm.age += dt;
+      if (!reduceMotion) sm.age += dt;
       if (sm.age > sm.life) { sm.age = 0; sm.drift = rand(-0.25, 0.25); }
       var k = sm.age / sm.life;
       sm.sprite.position.set(sm.drift * k * 2.2 + Math.sin(k * 6 + p) * 0.12, k * 3.2, Math.cos(p * 2.1) * k * 0.5);
       var sc = 0.3 + k * 1.5;
       sm.sprite.scale.set(sc, sc, 1);
-      sm.sprite.material.opacity = 0.22 * (1 - k) * Math.min(1, k * 5);
+      sm.sprite.material.opacity = 0.22 * (1 - k) * Math.min(1, k * 5) * smokeAmt;
+    }
+
+    // birds
+    var bd = birds.dummy;
+    for (var bi = 0; bi < birds.items.length; bi++) {
+      var b = birds.items[bi];
+      var ba = b.phase + t * b.speed;
+      bd.position.set(
+        Math.cos(ba) * b.radius,
+        b.y + Math.sin(t * 0.7 + b.phase) * 0.4,
+        Math.sin(ba) * b.radius * 0.82
+      );
+      bd.rotation.set(0, -ba, Math.sin(t * b.flap + b.phase) * 0.12);
+      bd.scale.set(1 + Math.abs(Math.sin(t * b.flap + b.phase)) * 0.3, 1, 1);
+      bd.updateMatrix();
+      birds.mesh.setMatrixAt(bi, bd.matrix);
+    }
+    birds.mesh.instanceMatrix.needsUpdate = true;
+
+    // extra night fireflies
+    if (nightFireflies.points.visible) {
+      var nfPos = nightFireflies.points.geometry.attributes.position.array;
+      for (var ni = 0; ni < nightFireflies.count; ni++) {
+        var np = nightFireflies.phase[ni];
+        nfPos[ni * 3] = nightFireflies.base[ni * 3] + Math.sin(t * 0.55 + np) * 0.5;
+        nfPos[ni * 3 + 1] = nightFireflies.base[ni * 3 + 1] + Math.sin(t * 0.8 + np * 1.7) * 0.35;
+        nfPos[ni * 3 + 2] = nightFireflies.base[ni * 3 + 2] + Math.cos(t * 0.47 + np) * 0.5;
+      }
+      nightFireflies.points.geometry.attributes.position.needsUpdate = true;
     }
 
     // auto orbit
     view.idleTimer += dt;
-    if (!view.dragging && view.idleTimer > 3.0) {
+    if (!reduceMotion && !view.dragging && view.idleTimer > 3.0) {
       view.tTheta += view.autoSpeed * dt;
     }
     var damp = 1 - Math.exp(-dt * 6.5);
@@ -1485,6 +2108,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     sky.position.copy(camera.position);
     sunHalo.position.copy(camera.position).add(sunPos);
     sunCore.position.copy(camera.position).add(sunPos);
+    moon.position.copy(camera.position).add(sunPos);
     stars.position.copy(camera.position);
 
     renderer.render(scene, camera);
@@ -1499,10 +2123,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         }
       });
     }
+
+    if (running) rafId = requestAnimationFrame(animate);
   }
 
+  function startLoop() {
+    if (running) return;
+    running = true;
+    clock.getDelta();
+    rafId = requestAnimationFrame(animate);
+  }
+
+  function stopLoop() {
+    if (!running) return;
+    running = false;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = 0;
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) stopLoop();
+    else startLoop();
+  });
+
   resize();
-  animate();
+  if (!document.hidden) startLoop();
 })();
 
 </script>
