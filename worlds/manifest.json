@@ -72,23 +72,13 @@
       "added": "2026-11"
     },
     {
-      "id": "midnight-laundromat",
-      "name": "深夜洗衣店",
-      "nameEn": "Midnight Laundromat",
-      "description": "雨夜街角，洗衣店会停电、落雪，也会慢慢天亮。",
-      "entry": "worlds/midnight-laundromat/index.html",
-      "cover": "worlds/midnight-laundromat/preview.jpg",
-      "tags": ["雨夜", "停电", "落雪"],
-      "added": "2026-11"
-    },
-    {
       "id": "corner-house",
       "name": "街角小楼",
       "nameEn": "Corner House",
-      "description": "白天热闹的三排街景：联排小店、公园广场、摊贩行人，傍晚安静下来。",
+      "description": "白天热闹的三排街景：各式小楼、自助洗衣、公园广场与摊贩行人，傍晚安静下来。",
       "entry": "worlds/corner-house/index.html",
       "cover": "worlds/corner-house/preview.jpg",
-      "tags": ["三排街景", "街坊日常", "双时段"],
+      "tags": ["三排街景", "自助洗衣", "双时段"],
       "added": "2026-11"
     }
   ]
