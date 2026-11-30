@@ -1071,7 +1071,70 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         { zh: '梧桐照相', en: 'PHOTO' },
         { zh: '四季花店', en: 'FLOWERS' },
         { zh: '老电影院', en: 'CINEMA' },
-        { zh: '慢钟表铺', en: 'WATCHES' }
+        { zh: '慢钟表铺', en: 'WATCHES' },
+        { zh: '青瓦琴行', en: 'MUSIC' },
+        { zh: '半日茶馆', en: 'TEA' },
+        { zh: '苏记裁缝', en: 'TAILOR' }
+      ]
+    },
+    {
+      id: 'sage', label: '灰绿', surface: 'siding', tile: 2.0, roof: 'gable',
+      walls: [0x8e9e86, 0x9baa92, 0x7e8f7a, 0xa7b39c],
+      trims: [0xece7d8], stones: [0x5c5a50], frames: [0x2f3a33],
+      accents: [0x42553f, 0x4e6048, 0x6b5a45],
+      roofColor: 0x4a4a42,
+      signStyle: 'painted', signBoard: '#e9e1c9', signInk: '#2e3a30', neon: '#d8c58e',
+      awning: 'forest', awningColor: 0x4a604c, litChance: 0.36,
+      litWarm: [0xffd2a0, 0xe6d6a8, 0xffbf80],
+      balcony: 0.1, shutters: 0.26, flowers: 0.42, acUnit: 0.06, doubleWin: 0.14,
+      interior: 'flower',
+      shops: [
+        { zh: '绿荫花房', en: 'GREENHOUSE' },
+        { zh: '旧货铺', en: 'VINTAGE' },
+        { zh: '麦香面包', en: 'BAKERY' },
+        { zh: '阿婆面馆', en: 'NOODLES' },
+        { zh: '纸间文具', en: 'STATIONERY' },
+        { zh: '拾光盆栽', en: 'PLANTS' }
+      ]
+    },
+    {
+      id: 'cream', label: '奶白', surface: 'plaster', tile: 2.4, roof: 'flat',
+      walls: [0xe0d6c4, 0xd6c9b4, 0xeadfcf, 0xcbbda6],
+      trims: [0xf7f1e4], stones: [0x8a7b69], frames: [0x3a423f],
+      accents: [0x4c5f4b, 0x6b5a45, 0x40533f],
+      roofColor: 0x4b4e52,
+      signStyle: 'backlit', signBoard: '#f4ecda', signInk: '#33413f', neon: '#c9d8cf',
+      awning: 'pale', litChance: 0.4,
+      litWarm: [0xffd6a2, 0xffe4bc, 0xd7ece6],
+      balcony: 0.08, shutters: 0.08, flowers: 0.2, acUnit: 0.12, doubleWin: 0.2,
+      interior: 'cafe',
+      shops: [
+        { zh: '安和药房', en: 'PHARMACY' },
+        { zh: '明光眼镜', en: 'OPTICAL' },
+        { zh: '白鸽照相', en: 'PHOTO' },
+        { zh: '南风冰室', en: 'ICE ROOM' },
+        { zh: '一页书店', en: 'BOOKS' },
+        { zh: '白瓷咖啡', en: 'COFFEE' }
+      ]
+    },
+    {
+      id: 'indigo', label: '灰蓝', surface: 'plaster', tile: 2.2, roof: 'flat',
+      walls: [0x7f8d9c, 0x8c99a6, 0x74828f, 0x9aa6b0],
+      trims: [0xe6e9e6], stones: [0x4a5156], frames: [0x232d33],
+      accents: [0x2f3f4a, 0x3a4f58, 0x5a4a42],
+      roofColor: 0x363e46,
+      signStyle: 'neon', signBoard: '#f2ead6', signInk: '#2a353a', neon: '#bfe6e8',
+      awning: 'navy', awningColor: 0x2f3f4a, litChance: 0.5,
+      litWarm: [0xffd6a2, 0xd7ece6, 0xffc98a],
+      balcony: 0.16, shutters: 0, flowers: 0.06, acUnit: 0.24, doubleWin: 0.3,
+      interior: 'books',
+      shops: [
+        { zh: '蓝调唱片', en: 'RECORDS' },
+        { zh: '夜航电台', en: 'RADIO' },
+        { zh: '天台酒吧', en: 'ROOFTOP' },
+        { zh: '暗房咖啡', en: 'COFFEE' },
+        { zh: '像素设计', en: 'STUDIO' },
+        { zh: '午夜书报', en: 'NEWS' }
       ]
     }
   ];
@@ -1086,6 +1149,177 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var v = String(s).toUpperCase().replace(/[^A-Z0-9]/g, '');
     return v.length >= 2 && v.length <= 8 ? v : null;
   }
+
+  /* 店内背景的几种变体：咖啡、书店、花房 */
+  (function buildInteriorVariants() {
+    BASE.interiorCafe = canvasTexture(512, 256, function (x, w, h) {
+      var r = rng('interior-cafe');
+      var g = x.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, '#7b5746');
+      g.addColorStop(0.58, '#93674c');
+      g.addColorStop(1, '#6a4534');
+      x.fillStyle = g;
+      x.fillRect(0, 0, w, h);
+      // 木墙裙
+      x.fillStyle = 'rgba(52,32,24,0.5)';
+      x.fillRect(0, h * 0.7, w, h * 0.3);
+      // 左侧黑板菜单
+      x.fillStyle = '#2e2925';
+      x.fillRect(28, 24, 158, 104);
+      x.strokeStyle = 'rgba(230,214,184,0.5)';
+      x.lineWidth = 2;
+      x.strokeRect(28, 24, 158, 104);
+      x.fillStyle = 'rgba(236,222,196,0.7)';
+      x.font = '600 18px "PingFang SC",sans-serif';
+      x.fillText('MENU', 48, 50);
+      for (var ml = 0; ml < 4; ml++) {
+        x.fillStyle = 'rgba(236,222,196,0.45)';
+        x.fillRect(48, 64 + ml * 15, 50 + r() * 70, 2);
+      }
+      // 右侧杯子与酒瓶架
+      for (var sh = 0; sh < 3; sh++) {
+        var sy = 38 + sh * 44;
+        x.fillStyle = 'rgba(50,30,22,0.7)';
+        x.fillRect(232, sy + 22, w - 260, 4);
+        for (var i = 0; i < 12; i++) {
+          var bx = 238 + i * 22;
+          x.fillStyle = 'rgba(' + Math.floor(r.range(120, 220)) + ',' + Math.floor(r.range(90, 170)) + ',' + Math.floor(r.range(60, 120)) + ',0.9)';
+          x.fillRect(bx, sy + (i % 3) * 4, 8 + (i % 2) * 4, 18 - (i % 3) * 3);
+        }
+      }
+      // 吊灯
+      for (var l = 0; l < 3; l++) {
+        var lx = 236 + l * 88;
+        var rg = x.createRadialGradient(lx, 24, 0, lx, 24, 46);
+        rg.addColorStop(0, 'rgba(255,228,176,0.6)');
+        rg.addColorStop(1, 'rgba(255,200,130,0)');
+        x.fillStyle = rg;
+        x.fillRect(lx - 46, 0, 92, 90);
+        x.fillStyle = 'rgba(44,28,22,0.85)';
+        x.fillRect(lx - 1, 0, 2, 18);
+        x.fillStyle = 'rgba(255,238,200,0.95)';
+        x.beginPath();
+        x.arc(lx, 22, 5, 0, Math.PI * 2);
+        x.fill();
+      }
+      var fg = x.createLinearGradient(0, h * 0.72, 0, h);
+      fg.addColorStop(0, 'rgba(255,190,120,0)');
+      fg.addColorStop(1, 'rgba(255,180,110,0.22)');
+      x.fillStyle = fg;
+      x.fillRect(0, h * 0.7, w, h * 0.3);
+    });
+
+    BASE.interiorBooks = canvasTexture(512, 256, function (x, w, h) {
+      var r = rng('interior-books');
+      x.fillStyle = '#6f5a46';
+      x.fillRect(0, 0, w, h);
+      var g = x.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, 'rgba(255,230,190,0.12)');
+      g.addColorStop(1, 'rgba(40,24,18,0.2)');
+      x.fillStyle = g;
+      x.fillRect(0, 0, w, h);
+      for (var shelf = 0; shelf < 4; shelf++) {
+        var sy = 20 + shelf * 52;
+        x.fillStyle = 'rgba(44,28,20,0.8)';
+        x.fillRect(28, sy + 40, w - 56, 5);
+        for (var i = 0; i < 28; i++) {
+          var bw = 5 + Math.floor(r() * 7);
+          var bh = 22 + Math.floor(r() * 16);
+          var bx = 34 + i * 16;
+          var cr = Math.floor(r.range(70, 190));
+          var cg = Math.floor(r.range(60, 150));
+          var cb = Math.floor(r.range(50, 120));
+          x.fillStyle = 'rgb(' + cr + ',' + cg + ',' + cb + ')';
+          x.fillRect(bx, sy + 40 - bh, bw, bh);
+          x.fillStyle = 'rgba(255,226,180,0.2)';
+          x.fillRect(bx, sy + 40 - bh, bw, 2);
+        }
+      }
+      // 斜靠的梯子
+      x.strokeStyle = 'rgba(40,26,20,0.7)';
+      x.lineWidth = 3;
+      x.beginPath();
+      x.moveTo(w - 96, 30);
+      x.lineTo(w - 128, h - 16);
+      x.moveTo(w - 64, 30);
+      x.lineTo(w - 96, h - 16);
+      x.stroke();
+      for (var ld = 0; ld < 6; ld++) {
+        x.beginPath();
+        x.moveTo(w - 94 + ld * 5, 48 + ld * 34);
+        x.lineTo(w - 62 + ld * 5, 48 + ld * 34);
+        x.stroke();
+      }
+      // 挂灯
+      for (var l = 0; l < 3; l++) {
+        var lx = 120 + l * 130;
+        var rg = x.createRadialGradient(lx, 20, 0, lx, 20, 40);
+        rg.addColorStop(0, 'rgba(255,220,160,0.5)');
+        rg.addColorStop(1, 'rgba(255,200,130,0)');
+        x.fillStyle = rg;
+        x.fillRect(lx - 40, 0, 80, 80);
+        x.fillStyle = 'rgba(255,236,196,0.9)';
+        x.beginPath();
+        x.arc(lx, 20, 4, 0, Math.PI * 2);
+        x.fill();
+      }
+    });
+
+    BASE.interiorFlower = canvasTexture(512, 256, function (x, w, h) {
+      var r = rng('interior-flower');
+      x.fillStyle = '#74806a';
+      x.fillRect(0, 0, w, h);
+      var g = x.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, 'rgba(32,40,30,0.25)');
+      g.addColorStop(0.4, 'rgba(40,46,36,0)');
+      g.addColorStop(1, 'rgba(28,34,26,0.3)');
+      x.fillStyle = g;
+      x.fillRect(0, 0, w, h);
+      // 挂着的干花
+      for (var hf = 0; hf < 5; hf++) {
+        var hx = 60 + hf * 92;
+        x.strokeStyle = 'rgba(40,32,24,0.55)';
+        x.lineWidth = 2;
+        x.beginPath();
+        x.moveTo(hx, 0);
+        x.lineTo(hx + 4, 34);
+        x.stroke();
+        for (var fb = 0; fb < 5; fb++) {
+          x.fillStyle = ['#c99a8a', '#d8c08a', '#a8b89a', '#b89ab0'][fb % 4];
+          x.beginPath();
+          x.arc(hx + 4 + (fb - 2) * 5, 36 + (fb % 2) * 5, 4, 0, Math.PI * 2);
+          x.fill();
+        }
+      }
+      // 下方花桶
+      for (var bucket = 0; bucket < 7; bucket++) {
+        var bx = 30 + bucket * 68;
+        x.fillStyle = 'rgba(70,78,66,0.9)';
+        x.fillRect(bx, h - 74, 38, 54);
+        x.fillStyle = 'rgba(230,224,206,0.2)';
+        x.fillRect(bx, h - 74, 38, 3);
+        for (var fl = 0; fl < 6; fl++) {
+          var fc = ['#d06a72', '#e0b06a', '#d7a7c2', '#e8e0c4', '#c98a9a', '#a8b89a'][fl % 6];
+          x.fillStyle = fc;
+          x.beginPath();
+          x.arc(bx + 6 + (fl % 3) * 12, h - 86 - (fl > 2 ? 10 : 0), 6, 0, Math.PI * 2);
+          x.fill();
+          x.strokeStyle = 'rgba(60,80,60,0.7)';
+          x.lineWidth = 1.5;
+          x.beginPath();
+          x.moveTo(bx + 6 + (fl % 3) * 12, h - 84);
+          x.lineTo(bx + 6 + (fl % 3) * 12, h - 64);
+          x.stroke();
+        }
+      }
+      // 暖光
+      var rg2 = x.createRadialGradient(256, 18, 0, 256, 18, 100);
+      rg2.addColorStop(0, 'rgba(255,226,180,0.28)');
+      rg2.addColorStop(1, 'rgba(255,200,130,0)');
+      x.fillStyle = rg2;
+      x.fillRect(0, 0, w, 130);
+    });
+  })();
 
   function makePlan(seed, prev) {
     var r = rng(seed + '|plan');
@@ -1259,12 +1493,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       doorBay: r.int(0, frontBays - 1),
       awningFront: r.chance(0.68),
       awningSide: rightShop && r.chance(0.45),
-      balconyChance: type === 'row' ? 0.06 : 0.12,
-      shutters: fam.id === 'brick' ? 0.2 : (fam.id === 'plum' ? 0.14 : 0),
-      flowers: fam.id === 'brick' ? 0.22 : (fam.id === 'teal' ? 0.1 : 0.26),
-      acUnit: fam.id === 'teal' ? 0.18 : 0,
-      doubleWin: type === 'row' ? 0 : 0.12,
+      awningColor: fam.awningColor,
+      balconyChance: fam.balcony !== undefined ? fam.balcony : (type === 'row' ? 0.06 : 0.12),
+      shutters: fam.shutters !== undefined ? fam.shutters : (fam.id === 'brick' ? 0.2 : (fam.id === 'plum' ? 0.14 : 0)),
+      flowers: fam.flowers !== undefined ? fam.flowers : (fam.id === 'brick' ? 0.22 : (fam.id === 'teal' ? 0.1 : 0.26)),
+      acUnit: fam.acUnit !== undefined ? fam.acUnit : (fam.id === 'teal' ? 0.18 : 0),
+      doubleWin: fam.doubleWin !== undefined ? fam.doubleWin : (type === 'row' ? 0 : 0.12),
       blankWin: 0.04,
+      interior: fam.interior || 'grocery',
       signMode: blade ? 'blade' : (roofSign ? 'roof' : 'fascia'),
       signStyle: fam.signStyle,
       signBoard: fam.signBoard,
@@ -1284,9 +1520,24 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       stringLights: r.chance(0.48),
       chimney: fam.roof === 'gable' && r.chance(0.68),
       atticLight: fam.roof === 'gable' && r.chance(0.62),
+      dormer: fam.roof === 'gable' && r.chance(0.32),
       waterTank: fam.roof === 'flat' && r.chance(0.55),
       roofAccess: fam.roof === 'flat' && r.chance(0.4),
       antenna: fam.roof === 'flat' && r.chance(0.3),
+      satellite: fam.roof === 'flat' && r.chance(0.2),
+      solar: fam.roof === 'flat' && r.chance(0.3),
+      roofGarden: fam.roof === 'flat' && r.chance(0.2),
+      laundryLine: fam.roof === 'flat' && r.chance(0.28),
+      roofCat: fam.roof === 'flat' && r.chance(0.16),
+      billboard: fam.roof === 'flat' && r.chance(0.1),
+      wallLantern: r.chance(0.34),
+      crate: r.chance(0.24),
+      cafeSet: r.chance(fam.interior === 'cafe' ? 0.4 : 0.09),
+      sandwich: r.chance(0.14),
+      bin: r.chance(0.36),
+      bay: (floors > 1 && r.chance(0.2))
+        ? { floor: r.int(0, floors - 2), bay: r.int(0, frontBays - 1) }
+        : null,
       downspout: r.chance(0.55),
       sideSign: rightShop && r.chance(0.55)
     };
@@ -1406,14 +1657,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     { id: 'stone', walls: [0xc9b9a3, 0xd4c7b0, 0xb8a894, 0xccbfa9], trim: 0xf2ebdf, sign: '#efe6d3', ink: '#2d3a2e', accent: 0x4c6a58, metal: 0.0 },
     { id: 'concrete', walls: [0x8f8c88, 0x9a9792, 0x83817e, 0xa39e96], trim: 0xd8d3ca, sign: '#e6e1d6', ink: '#2a2d30', accent: 0x5d6a6e, metal: 0.0 },
     { id: 'sage', walls: [0x8b9c8c, 0x95a694, 0x7f9183, 0xa3b09f], trim: 0xe9e6da, sign: '#ece7d9', ink: '#2b3430', accent: 0xb0705a, metal: 0.0 },
+    { id: 'timber', walls: [0x8a7358, 0x967f62, 0x7a654c, 0xa38b6c], trim: 0xe8dcc4, sign: '#f0e6d0', ink: '#3a2c22', accent: 0x7a4a3c, metal: 0.0 },
+    { id: 'rose', walls: [0xb98a84, 0xc49690, 0xa87a75, 0xcaa39a], trim: 0xf2e6dc, sign: '#f4e8dc', ink: '#402c2a', accent: 0x6b5a45, metal: 0.0 },
     { id: 'glass', walls: [0x6f7e86, 0x78878f, 0x66757e, 0x82909a], trim: 0xb9c3c6, sign: '#dfe8e8', ink: '#223034', accent: 0x7fb2b0, metal: 0.24, glass: true }
   ];
+  var BACK_SOLID = BACK_STYLES.filter(function (s) { return !s.glass; });
   var BACK_SHOPS = ['便利', '面馆', '水果', '药房', '理发', '五金', '早点', '咖啡', '花店', '书店', '洗衣', '烟酒'];
 
   function makeBackPlan(seed, row, opts) {
     opts = opts || {};
     var r = rng(seed + '|back' + row);
-    var style = (row >= 3 && r.chance(0.2)) || opts.forceGlass ? BACK_STYLES[4] : r.pick(BACK_STYLES.slice(0, 4));
+    var style = (row >= 3 && r.chance(0.2)) || opts.forceGlass ? BACK_STYLES[BACK_STYLES.length - 1] : r.pick(BACK_SOLID);
     var floors = row === 2 ? r.int(3, 6) : r.int(4, 8);
     if (row === 2 && r.chance(0.16)) floors = r.int(7, 8);
     if (row >= 3 && r.chance(0.3)) floors = r.int(9, 11);
@@ -1445,6 +1699,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       tank: r.chance(0.3),
       antenna: r.chance(0.28),
       tower: row >= 3 && floors >= 8 && r.chance(0.6),
+      canopy: r.chance(0.34),
+      billboard: row >= 3 && r.chance(0.22),
       band: r.chance(0.5)
     };
   }
@@ -1483,11 +1739,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           left = 'windows';
           right = 'windows';
         }
+        var fl = r.int(2, 3);
+        if (fam.roof === 'flat' && r.chance(0.34)) fl = 4;
+        else if (r.chance(0.08)) fl = 4;
         var p = makeHousePlan(streetSeed + '|lot' + (lotIndex++), fam, {
           type: 'row',
           W: MODULE,
           D: r.range(6.2, 7.8),
-          floors: r.int(2, 3),
+          floors: fl,
           frontBays: r.int(3, 4),
           leftMode: left,
           rightMode: right,
@@ -1547,7 +1806,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           type: 'detached',
           W: r.range(8.4, 9.2),
           D: r.range(6.4, 7.4),
-          floors: r.int(2, 3),
+          floors: r.chance(0.16) ? 4 : r.int(2, 3),
           frontBays: r.int(3, 4),
           leftMode: 'windows',
           rightMode: 'windows',
@@ -2244,8 +2503,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       buildLaundryInterior(plan, shopH, plinthH + 0.07);
     } else {
       addBox(A.group, mFloor, W - 0.4, 0.06, D - 0.4, -W / 2, plinthH + 0.04, -D / 2);
-      var mInterior = matBasic({ map: BASE.interior });
-      nightMat(mInterior, 0xffffff, 0xd4d8d4);
+      var interiorTex = plan.interior === 'cafe' ? BASE.interiorCafe
+        : (plan.interior === 'books' ? BASE.interiorBooks
+          : (plan.interior === 'flower' ? BASE.interiorFlower : BASE.interior));
+      var mInterior = matBasic({ map: interiorTex });
+      if (interiorTex === BASE.interior) nightMat(mInterior, 0xffffff, 0xd4d8d4);
       addPanel(A.group, mInterior, W - 0.45, 2.32, -W / 2, 1.56, -D + 0.21);
       addPanel(A.group, mInterior, D - 0.45, 2.32, -W + 0.21, 1.56, -D / 2, 0, Math.PI / 2);
 
@@ -2333,6 +2595,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (!plan.laundry) {
       addBox(A.group, matBasic({ color: 0xffb678, toneMapped: false }),
         Math.min(W * 0.6, 5.2), 0.035, 0.05, -W / 2, shopH - 0.79, 0.16);
+    }
+
+    // 门边壁灯
+    if (plan.wallLantern && !plan.awningFront) {
+      var sconceX = clamp(doorXOf(plan) + 0.95, -W + 0.45, -0.45);
+      addBox(A.group, mFrame, 0.14, 0.26, 0.06, sconceX, 2.35, 0.07);
+      addBar(A.group, mDark, new THREE.Vector3(sconceX, 2.35, 0.08),
+        new THREE.Vector3(sconceX, 2.45, 0.3), 0.018);
+      addCyl(A.group, mDark, 0.14, 0.16, sconceX, 2.44, 0.32, GEO.cone);
+      var sconceBulb = nightMat(matBasic({ color: 0xffdfae, toneMapped: false }), 0xffdfae, 0x5f5f5f);
+      addSphere(A.group, sconceBulb, 0.055, 0.055, 0.055, sconceX, 2.35, 0.32);
+      nightSprite(addSprite(A.group, sharedLampGlow, sconceX, 2.36, 0.32, 1.4));
     }
 
     /* ---- 上部窗 ---- */
@@ -2452,6 +2726,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         var baseY = shopH + f * floorH;
         var doubleRow = r.chance(plan.doubleWin);
         for (var bay = 0; bay < bays; bay++) {
+          if (face === 'front' && plan.bay && f === plan.bay.floor && bay === plan.bay.bay) continue;
           if (r.chance(plan.blankWin)) continue;
           var u = (face === 'front' ? -W : -D) + (bay + 0.5) * bw;
           var winW = Math.min(bw * 0.54, 1.12);
@@ -2483,6 +2758,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     buildWindows('front', plan.frontBays, W);
     if (rightMode !== 'party') buildWindows('right', plan.sideBays, D);
     if (leftMode !== 'party') buildWindows('left', plan.sideBays, D);
+
+    /* ---- 凸窗 ---- */
+    if (plan.bay) {
+      var bayW = Math.min(plan.bayW * 0.92, 1.75);
+      var bayX = -W + (plan.bay.bay + 0.5) * plan.bayW;
+      var bayBase = shopH + plan.bay.floor * floorH;
+      var bayH = Math.min(floorH * 0.72, 2.05);
+      var bayCy = bayBase + floorH * 0.55;
+      var bayD = 0.55;
+      var bayPane = r.chance(0.58) ? litMats[0] : mUnlit;
+      addBox(A.group, mWallPlain, bayW, bayH, bayD, bayX, bayCy, bayD / 2);
+      addBox(A.group, mTrim, bayW + 0.18, 0.1, bayD + 0.16, bayX, bayCy - bayH / 2 - 0.02, bayD / 2);
+      addBox(A.group, mTrim, bayW + 0.2, 0.11, bayD + 0.2, bayX, bayCy + bayH / 2 + 0.03, bayD / 2);
+      addPanel(A.group, bayPane, bayW - 0.26, bayH - 0.42, bayX, bayCy + 0.06, bayD + 0.012);
+      addBox(A.group, mFrame, 0.055, bayH - 0.36, 0.06, bayX, bayCy + 0.04, bayD + 0.03);
+      addBox(A.group, mFrame, bayW - 0.2, 0.05, 0.06, bayX, bayCy + 0.02, bayD + 0.03);
+      addBox(A.group, mTrim, bayW - 0.2, 0.12, 0.2, bayX, bayCy - bayH / 2 - 0.12, bayD + 0.06);
+      if (r.chance(0.5)) {
+        addBox(A.group, mPot, bayW - 0.34, 0.18, 0.24, bayX, bayCy - bayH / 2 - 0.22, bayD + 0.1);
+        for (var bfl = 0; bfl < 3; bfl++) {
+          addSphere(A.group, mGreen, 0.1, 0.09, 0.1, bayX + (bfl - 1) * 0.22,
+            bayCy - bayH / 2 - 0.08, bayD + 0.11, GEO.ico);
+        }
+      }
+    }
 
     /* ---- 立面线脚 ---- */
     var bandYs = [];
@@ -2576,6 +2876,23 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addBox(A.group, mDark, W + overX * 2 + 0.1, 0.16, 0.1, -W / 2, wallH - 0.06, zf);
       addBox(A.group, mDark, W + overX * 2 + 0.1, 0.16, 0.1, -W / 2, wallH - 0.06, zb);
 
+      // 老虎窗
+      if (plan.dormer) {
+        var dormX = -W * 0.5;
+        var dormZ = -1.2;
+        var dormW = Math.min(1.55, W * 0.3);
+        var dormBase = wallH + 0.32;
+        var dormH = 1.05;
+        addBox(A.group, mWallPlain, dormW, dormH, 1.1, dormX, dormBase + dormH / 2, dormZ);
+        addBox(A.group, mTrim, dormW + 0.22, 0.1, 1.3, dormX, dormBase + dormH + 0.05, dormZ);
+        addBox(A.group, mDark, dormW + 0.3, 0.1, 0.12, dormX, dormBase + dormH + 0.1, dormZ + 0.58);
+        var dormPane = r.chance(0.6) ? litMats[0] : mUnlit;
+        addPanel(A.group, dormPane, dormW - 0.3, 0.5, dormX, dormBase + 0.58, dormZ + 0.556);
+        addBox(A.group, mTrim, 0.05, 0.54, 0.07, dormX, dormBase + 0.58, dormZ + 0.58);
+        addBox(A.group, mTrim, dormW - 0.2, 0.06, 0.07, dormX, dormBase + 0.84, dormZ + 0.58);
+        addBox(A.group, mTrim, dormW - 0.2, 0.06, 0.07, dormX, dormBase + 0.33, dormZ + 0.58);
+      }
+
       // 烟囱
       if (plan.chimney) {
         var chX = -W * 0.62, chZ = -D * 0.32;
@@ -2657,6 +2974,83 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addCyl(A.group, mFrame, 0.035, 2.1, ax, wallH + 1.2, az);
         addBox(A.group, mFrame, 1.2, 0.03, 0.03, ax, wallH + 2.0, az);
         addBox(A.group, mFrame, 0.8, 0.03, 0.03, ax, wallH + 2.16, az);
+      }
+      // 太阳能板
+      if (plan.solar) {
+        var mSolar = matStd(0x2f3f4a, 0.35, 0.4);
+        for (var spn = 0; spn < 2; spn++) {
+          var spx = -W * 0.58 + spn * 1.95;
+          var panel = addBox(A.group, mSolar, 1.7, 0.06, 1.1, spx, wallH + 0.68, -D * 0.28);
+          panel.rotation.x = 0.26;
+          addBox(A.group, mFrame, 0.05, 0.45, 0.05, spx - 0.7, wallH + 0.4, -D * 0.28 + 0.3);
+          addBox(A.group, mFrame, 0.05, 0.45, 0.05, spx + 0.7, wallH + 0.4, -D * 0.28 + 0.3);
+          addBox(A.group, mFrame, 0.05, 0.45, 0.05, spx - 0.7, wallH + 0.3, -D * 0.28 - 0.3);
+        }
+      }
+      // 屋顶小花园
+      if (plan.roofGarden) {
+        var mPlanter = matStd(0x6f6258, 0.95);
+        addBox(A.group, mPlanter, 2.2, 0.42, 0.8, -W * 0.78, wallH + 0.4, -D * 0.6);
+        addBox(A.group, MAT_LAWN_DARK, 2.0, 0.05, 0.66, -W * 0.78, wallH + 0.63, -D * 0.6);
+        for (var rg = 0; rg < 3; rg++) {
+          addSphere(A.group, sharedLeaf, 0.38, 0.3, 0.34,
+            -W * 0.78 + (rg - 1) * 0.62, wallH + 0.82, -D * 0.6, GEO.ico);
+        }
+        addBar(A.group, mDark, new THREE.Vector3(-W * 0.94, wallH + 0.7, -D * 0.6),
+          new THREE.Vector3(-W * 0.94, wallH + 1.2, -D * 0.6), 0.03);
+        addBar(A.group, mDark, new THREE.Vector3(-W * 0.62, wallH + 0.7, -D * 0.6),
+          new THREE.Vector3(-W * 0.62, wallH + 1.2, -D * 0.6), 0.03);
+      }
+      // 屋顶晾衣绳
+      if (plan.laundryLine) {
+        var lx0 = -W * 0.82, lx1 = -W * 0.45, lz = -D * 0.42;
+        addCyl(A.group, mFrame, 0.035, 1.9, lx0, wallH + 1.15, lz);
+        addCyl(A.group, mFrame, 0.035, 1.9, lx1, wallH + 1.15, lz);
+        addBar(A.group, mFrame, new THREE.Vector3(lx0, wallH + 1.95, lz),
+          new THREE.Vector3(lx1, wallH + 1.95, lz), 0.012);
+        var clothCols = [0xe2d6c0, 0xb8c8c4, 0xd8b8a8, 0xc8c8b8];
+        for (var cl = 0; cl < 4; cl++) {
+          var cx0 = lx0 + 0.55 + cl * 0.55;
+          addPanel(A.group, matBasic({ color: clothCols[cl % clothCols.length] }),
+            0.38, 0.5, cx0, wallH + 1.65, lz + 0.012);
+        }
+      }
+      // 卫星天线
+      if (plan.satellite) {
+        addCyl(A.group, mFrame, 0.04, 1.1, -W * 0.14, wallH + 0.75, -D * 0.18);
+        var dish = addCyl(A.group, matStd(0xc8c8c0, 0.6, 0.2), 0.42, 0.09, -W * 0.14, wallH + 1.35, -D * 0.18, GEO.cone);
+        dish.rotation.x = 2.3;
+      }
+      // 屋顶猫
+      if (plan.roofCat) addCat(A.group, -W * 0.7, wallH + 0.18, -D * 0.3);
+      // 屋顶广告牌
+      if (plan.billboard) {
+        var billX = -W * 0.68, billZ = -D * 0.76;
+        addBox(A.group, mDark, 0.09, 1.8, 0.09, billX - 1.35, wallH + 1.1, billZ);
+        addBox(A.group, mDark, 0.09, 1.8, 0.09, billX + 1.35, wallH + 1.1, billZ);
+        addBox(A.group, mFrame, 3.2, 1.55, 0.1, billX, wallH + 2.2, billZ);
+        var billC = document.createElement('canvas');
+        billC.width = 512; billC.height = 200;
+        var bl = billC.getContext('2d');
+        bl.fillStyle = '#2f2a26';
+        bl.fillRect(0, 0, 512, 200);
+        bl.fillStyle = plan.signBoard;
+        bl.fillRect(10, 10, 492, 180);
+        bl.fillStyle = plan.signInk;
+        bl.textAlign = 'center';
+        bl.textBaseline = 'middle';
+        bl.font = '600 64px "PingFang SC","Microsoft YaHei",sans-serif';
+        bl.fillText(plan.name.zh, 256, 78);
+        bl.font = '500 24px "Helvetica Neue",Arial,sans-serif';
+        bl.fillText(plan.name.en, 256, 138);
+        bl.fillStyle = plan.neonColor;
+        bl.fillRect(60, 160, 392, 4);
+        var billTex = new THREE.CanvasTexture(billC);
+        if ('colorSpace' in billTex) billTex.colorSpace = THREE.SRGBColorSpace;
+        A.tex.push(billTex);
+        var billMat = matBasic({ map: billTex, toneMapped: false });
+        nightMat(billMat, 0xffffff, 0x8a7c6a);
+        addPanel(A.group, billMat, 3.0, 1.35, billX, wallH + 2.2, billZ + 0.06);
       }
     } else {
       // mansard
@@ -2779,7 +3173,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         A.tex.push(t);
         awMat = ownMat(new THREE.MeshStandardMaterial({ map: t, roughness: 0.92, side: THREE.DoubleSide }));
       } else {
-        var awColor = plan.awningStyle === 'forest' ? 0x3f5a48 : (plan.awningStyle === 'pale' ? 0xdfe3d5 : 0x3b2738);
+        var awColor = plan.awningColor !== undefined ? plan.awningColor
+          : (plan.awningStyle === 'forest' ? 0x3f5a48 : (plan.awningStyle === 'pale' ? 0xdfe3d5 : 0x3b2738));
         awMat = matStd(awColor, 0.9);
         awMat.side = THREE.DoubleSide;
       }
@@ -2919,6 +3314,28 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       d.fillStyle = 'rgba(60,62,64,0.07)';
       var cy2;
       for (cy2 = 6; cy2 < shopTop; cy2 += 24) d.fillRect(0, cy2, cw, 2);
+    } else if (bp.style.id === 'timber') {
+      for (var tb = 0; tb < shopTop; tb += 9) {
+        d.fillStyle = 'rgba(255,255,255,0.06)';
+        d.fillRect(0, tb, cw, 2);
+        d.fillStyle = 'rgba(46,32,22,0.16)';
+        d.fillRect(0, tb + 7, cw, 1.5);
+      }
+      for (var kn = 0; kn < 8; kn++) {
+        d.fillStyle = 'rgba(52,36,24,0.18)';
+        d.beginPath();
+        d.arc(rr() * cw, rr() * shopTop, 1.2 + rr() * 1.6, 0, Math.PI * 2);
+        d.fill();
+      }
+    } else if (bp.style.id === 'rose') {
+      for (var rp = 0; rp < 80; rp++) {
+        var rx2 = rr() * cw, ry2 = rr() * shopTop, rad2 = 4 + rr() * 16;
+        var rg2 = d.createRadialGradient(rx2, ry2, 0, rx2, ry2, rad2);
+        rg2.addColorStop(0, rr() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(70,44,40,0.05)');
+        rg2.addColorStop(1, 'rgba(0,0,0,0)');
+        d.fillStyle = rg2;
+        d.fillRect(rx2 - rad2, ry2 - rad2, rad2 * 2, rad2 * 2);
+      }
     }
     d.fillStyle = 'rgba(40,36,34,0.35)';
     d.fillRect(0, 0, cw, 3);
@@ -3078,6 +3495,20 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     addBox(A.group, mTrim, bp.W + 0.16, 0.24, bp.D + 0.16, bp.cx, baseY + H + 0.12, zc);
 
+    // 底层雨棚
+    if (bp.canopy) {
+      var canopyW = bp.W * 0.8;
+      var canopyY = baseY + bp.groundH * 0.62;
+      var mCanopy = matStd(bp.accent, 0.9);
+      var canopy = addBox(A.group, mCanopy, canopyW, 0.08, 0.95, bp.cx, canopyY, zFront + 0.47);
+      canopy.castShadow = false;
+      addBox(A.group, mTrim, canopyW, 0.05, 0.1, bp.cx, canopyY - 0.06, zFront + 0.92);
+      addBar(A.group, mDark, new THREE.Vector3(bp.cx - canopyW / 2 + 0.2, canopyY - 0.02, zFront + 0.86),
+        new THREE.Vector3(bp.cx - canopyW / 2 + 0.2, canopyY + 0.55, zFront + 0.04), 0.018);
+      addBar(A.group, mDark, new THREE.Vector3(bp.cx + canopyW / 2 - 0.2, canopyY - 0.02, zFront + 0.86),
+        new THREE.Vector3(bp.cx + canopyW / 2 - 0.2, canopyY + 0.55, zFront + 0.04), 0.018);
+    }
+
     // 高楼的退台，让轮廓有高低
     if (bp.tower) {
       var tw = bp.W * 0.62;
@@ -3113,6 +3544,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     if (bp.antenna) {
       addCyl(A.group, mDark, 0.03, 2.4, bp.cx + bp.W * 0.1, baseY + H + 1.2, zc - bp.D * 0.3);
+    }
+    if (bp.billboard && !bp.tower) {
+      var billW = Math.min(bp.W * 0.72, 6.4);
+      var billZ = zc - bp.D * 0.18;
+      var billY = baseY + H + 1.75;
+      addBox(A.group, mDark, 0.09, 1.7, 0.09, bp.cx - billW / 2 + 0.3, baseY + H + 0.85, billZ);
+      addBox(A.group, mDark, 0.09, 1.7, 0.09, bp.cx + billW / 2 - 0.3, baseY + H + 0.85, billZ);
+      addBox(A.group, mTrim, billW, 1.35, 0.1, bp.cx, billY, billZ);
+      addPanel(A.group, matBasic({ color: bp.accent }), billW - 0.24, 1.14, bp.cx, billY, billZ + 0.06);
+      addPanel(A.group, matBasic({ color: bp.signColor, toneMapped: false }),
+        billW * 0.62, 0.16, bp.cx, billY + 0.28, billZ + 0.07);
+      addPanel(A.group, matBasic({ color: bp.signColor, toneMapped: false }),
+        billW * 0.44, 0.1, bp.cx - billW * 0.1, billY - 0.12, billZ + 0.07);
     }
     if (bp.balconies && bp.floors > 2) {
       var bandY = baseY + bp.groundH + Math.max(1, Math.floor((bp.floors - 1) * 0.5)) * bp.floorH - 0.1;
@@ -3185,6 +3629,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   };
 
   var sharedLeaf = new THREE.MeshStandardMaterial({ color: 0x557a5c, roughness: 0.96 });
+  var sharedConifer = new THREE.MeshStandardMaterial({ color: 0x43614e, roughness: 0.96 });
   var sharedTrunk = new THREE.MeshStandardMaterial({ color: 0x5b4334, roughness: 0.95 });
   var sharedWood = new THREE.MeshStandardMaterial({ color: 0x6d4a35, roughness: 0.9 });
   var sharedPot = new THREE.MeshStandardMaterial({ color: 0x7a4a38, roughness: 0.9 });
@@ -3370,7 +3815,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var skin = r.pick(SKIN_TONES);
     var pants = r.pick(PANTS_TONES);
     var shirt = opts.apron || r.pick(SHIRT_TONES);
-    var hair = r.pick(HAIR_TONES);
+    var hair = opts.elder ? 0x9a9a92 : r.pick(HAIR_TONES);
     var legH = 0.74;
     var torsoH = 0.56;
     var torsoY = 0.07 + legH;
@@ -3385,6 +3830,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     lifePart(list, LIFE_GEO.ico, skin, 0.055, 0.06, 0.055, 0.28, torsoY + 0.16, 0.02);
     lifePart(list, LIFE_GEO.ico, skin, 0.13, 0.145, 0.125, 0, torsoY + torsoH + 0.14, 0.01);
     lifePart(list, LIFE_GEO.ico, hair, 0.132, 0.1, 0.13, 0, torsoY + torsoH + 0.2, -0.01);
+    if (opts.elder) {
+      lifeBar(list, 0x6a4a32, new THREE.Vector3(0.3, torsoY + 0.2, 0.08),
+        new THREE.Vector3(0.37, 0.02, 0.18), 0.014);
+      lifePart(list, LIFE_GEO.box, 0xb8a88c, 0.26, 0.3, 0.12, -0.3, 0.42, 0.02);
+    }
     if (r.chance(0.34)) {
       var hat = r.pick([0x3d4650, 0xc9b98e, 0x8a4a44, 0x4c5a48]);
       lifePart(list, LIFE_GEO.cyl, hat, 0.21, 0.03, 0.21, 0, torsoY + torsoH + 0.26, 0);
@@ -3408,18 +3858,30 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   function addCarParts(list, r, kind, forceColor) {
     var van = kind === 'van';
+    var truck = kind === 'truck';
     var taxi = kind === 'taxi';
     var bodyCol = forceColor || r.pick([0x8d4a44, 0x3f5a6c, 0xc9c2b0, 0x525b56, 0x7a6a4c, 0x5a3f4c]);
     if (taxi) bodyCol = 0xc9a53e;
     var glass = 0x27333a;
     var dark = 0x222428;
-    var bw = van ? 1.98 : 1.78;
-    var bl = van ? 4.6 : 4.2;
-    var bh = van ? 0.88 : 0.62;
-    var by = van ? 0.56 : 0.56;
+    var bw = truck ? 2.05 : (van ? 1.98 : 1.78);
+    var bl = truck ? 5.0 : (van ? 4.6 : 4.2);
+    var bh = truck ? 0.7 : (van ? 0.88 : 0.62);
+    var by = 0.56;
     lifePart(list, LIFE_GEO.box, dark, bl * 0.96, 0.16, bw * 0.94, 0, 0.34, 0);
     lifePart(list, LIFE_GEO.box, bodyCol, bl, bh, bw, 0, by + bh / 2, 0);
-    if (van) {
+    if (truck) {
+      lifePart(list, LIFE_GEO.box, 0xd2c9b6, 3.1, 1.55, bw * 0.96, -0.8, by + bh + 0.75, 0);
+      lifePart(list, LIFE_GEO.box, 0x8a7a68, 2.7, 0.12, bw * 0.99, -0.8, by + bh + 0.98, 0);
+      lifePart(list, LIFE_GEO.box, bodyCol, 1.55, 1.0, bw * 0.94, 1.65, by + bh + 0.45, 0);
+      lifePart(list, LIFE_GEO.box, glass, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0);
+      lifePart(list, LIFE_GEO.box, glass, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48);
+      lifePart(list, LIFE_GEO.box, glass, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48);
+      lifePart(list, LIFE_GEO.box, glass, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0);
+      lifePart(list, LIFE_GEO.box, dark, 0.03, 0.8, 0.02, -2.37, by + bh + 0.7, 0);
+      lifePart(list, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, bw * 0.5 + 0.08);
+      lifePart(list, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, -bw * 0.5 - 0.08);
+    } else if (van) {
       // 货箱 + 驾驶室，侧面开窗，避免像一个白盒子
       lifePart(list, LIFE_GEO.box, bodyCol, 3.05, 0.62, bw * 0.98, -0.6, by + bh + 0.29, 0);
       lifePart(list, LIFE_GEO.box, bodyCol, 1.15, 0.4, bw * 0.94, 1.5, by + bh + 0.2, 0);
@@ -3438,7 +3900,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     var wz = bw * 0.46;
     var wx = bl * 0.31;
-    var wr = van ? 0.36 : 0.32;
+    var wr = truck ? 0.38 : (van ? 0.36 : 0.32);
     [[-wx, -wz], [-wx, wz], [wx, -wz], [wx, wz]].forEach(function (p) {
       lifePart(list, LIFE_GEO.cyl, dark, wr, 0.22, wr, p[0], wr, p[1], Math.PI / 2, 0, 0);
       lifePart(list, LIFE_GEO.cyl, 0x8a8d8c, wr * 0.5, 0.24, wr * 0.5, p[0], wr, p[1], Math.PI / 2, 0, 0);
@@ -3761,6 +4223,227 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addSphere(parent, sharedLeaf, 0.13, 0.15, 0.13, x + 0.08, 0.57, z - 0.04, GEO.ico);
   }
 
+  /* ---------------------------------------------------------------- 街边小物件库 */
+
+  function addHydrant(parent, x, z) {
+    addCyl(parent, MAT_SIGN_RED, 0.11, 0.5, x, 0.25, z);
+    addCyl(parent, MAT_SIGN_RED, 0.15, 0.07, x, 0.52, z);
+    addSphere(parent, MAT_SIGN_RED, 0.12, 0.085, 0.12, x, 0.57, z);
+    addCyl(parent, MAT_FENCE, 0.045, 0.26, x - 0.14, 0.36, z).rotation.z = Math.PI / 2;
+    addCyl(parent, MAT_FENCE, 0.045, 0.26, x + 0.14, 0.36, z).rotation.z = Math.PI / 2;
+    addCyl(parent, MAT_FENCE, 0.055, 0.035, x, 0.63, z, GEO.cyl6);
+  }
+
+  function addMailbox(parent, x, z) {
+    var mBox = matStd(0x3e5a66, 0.7, 0.15);
+    addBox(parent, MAT_FENCE, 0.07, 0.95, 0.07, x, 0.475, z);
+    addBox(parent, mBox, 0.4, 0.42, 0.38, x, 0.98, z);
+    addBox(parent, mBox, 0.44, 0.06, 0.42, x, 1.2, z);
+    addBox(parent, matBasic({ color: 0xd8cbb0 }), 0.26, 0.03, 0.02, x, 1.06, z + 0.2);
+  }
+
+  function addTrashBin(parent, x, z) {
+    var mBin = matStd(0x445044, 0.85, 0.1);
+    var mLid = matStd(0x2f3730, 0.8, 0.15);
+    addCyl(parent, mBin, 0.2, 0.55, x, 0.28, z);
+    addCyl(parent, mLid, 0.23, 0.08, x, 0.59, z);
+    addBox(parent, mLid, 0.1, 0.08, 0.06, x, 0.66, z + 0.2);
+    addCyl(parent, mLid, 0.03, 0.03, x, 0.64, z - 0.1);
+  }
+
+  function addNewsBox(parent, x, z) {
+    var mBox = matStd(0x6a4a3a, 0.7, 0.15);
+    addBox(parent, mBox, 0.38, 0.56, 0.32, x, 0.4, z);
+    addBox(parent, matBasic({ color: 0xd8d2c0 }), 0.25, 0.32, 0.02, x, 0.44, z + 0.165);
+    addBox(parent, mBox, 0.4, 0.06, 0.34, x, 0.7, z);
+    addBox(parent, matBasic({ color: 0x8a3f38 }), 0.2, 0.03, 0.01, x, 0.37, z + 0.18);
+  }
+
+  function addBikeRack(parent, x, z) {
+    for (var i = 0; i < 3; i++) {
+      var hoop = new THREE.Mesh(GEO.torus, MAT_FENCE);
+      hoop.rotation.y = Math.PI / 2;
+      hoop.scale.setScalar(0.32);
+      hoop.position.set(x, 0.32, z + (i - 1) * 0.55);
+      parent.add(hoop);
+    }
+    addBox(parent, MAT_FENCE, 0.06, 0.04, 1.5, x, 0.04, z);
+  }
+
+  function addParkingMeter(parent, x, z) {
+    addCyl(parent, MAT_FENCE, 0.045, 1.1, x, 0.55, z);
+    addBox(parent, matStd(0x8a8f8c, 0.5, 0.35), 0.26, 0.34, 0.18, x, 1.22, z);
+    addBox(parent, matBasic({ color: 0x2a2a2c }), 0.2, 0.18, 0.02, x, 1.25, z + 0.1);
+    addSphere(parent, matBasic({ color: 0x83d7a1, toneMapped: false }), 0.025, 0.025, 0.025, x, 1.38, z + 0.1);
+  }
+
+  function addCrateStack(parent, x, z, r) {
+    var mCrate = matStd(0x8a6a46, 0.9, 0);
+    addBox(parent, mCrate, 0.66, 0.4, 0.5, x, 0.2, z);
+    addBox(parent, mCrate, 0.56, 0.34, 0.44, x + 0.08, 0.57, z + 0.02);
+    addBox(parent, mDarkCrate(), 0.6, 0.03, 0.04, x, 0.4, z + 0.26);
+    var cols = [0xc9503e, 0xd88a3a, 0x8ca04c, 0xd8c05a];
+    for (var i = 0; i < 5; i++) {
+      addSphere(parent, matStd(cols[i % 4], 0.8), 0.065, 0.065, 0.065,
+        x - 0.18 + (i % 3) * 0.17, 0.77 + (i > 2 ? 0.04 : 0), z + 0.02, GEO.ico);
+    }
+  }
+  var _mDarkCrate = null;
+  function mDarkCrate() {
+    if (!_mDarkCrate) _mDarkCrate = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: 0.95 });
+    return _mDarkCrate;
+  }
+
+  function addCafeSet(parent, x, z) {
+    var mTop = matStd(0x6d4a35, 0.85);
+    addCyl(parent, mTop, 0.44, 0.05, x, 0.72, z);
+    addCyl(parent, MAT_FENCE, 0.045, 0.7, x, 0.35, z);
+    addCyl(parent, MAT_FENCE, 0.25, 0.04, x, 0.02, z);
+    addCyl(parent, matStd(0x9a8f7a, 0.8), 0.16, 0.05, x - 0.72, 0.44, z + 0.12);
+    addCyl(parent, matStd(0x9a8f7a, 0.8), 0.16, 0.05, x + 0.72, 0.44, z - 0.12);
+    addCyl(parent, MAT_FENCE, 0.03, 0.42, x - 0.72, 0.22, z + 0.12);
+    addCyl(parent, MAT_FENCE, 0.03, 0.42, x + 0.72, 0.22, z - 0.12);
+    addCyl(parent, matBasic({ color: 0xe8dfcc }), 0.055, 0.09, x + 0.12, 0.79, z - 0.04);
+  }
+
+  function addSandwichBoard(parent, x, z) {
+    var mBoard = matStd(0x2d2420, 0.85);
+    var mChalk = matBasic({ color: 0xe8dfc8 });
+    var b1 = addBox(parent, mBoard, 0.58, 0.8, 0.04, x, 0.42, z + 0.12);
+    b1.rotation.x = -0.16;
+    var b2 = addBox(parent, mBoard, 0.58, 0.8, 0.04, x, 0.42, z - 0.12);
+    b2.rotation.x = 0.16;
+    addBox(parent, mChalk, 0.4, 0.03, 0.01, x, 0.62, z + 0.19);
+    addBox(parent, mChalk, 0.28, 0.02, 0.01, x, 0.53, z + 0.19);
+    addBox(parent, mChalk, 0.34, 0.02, 0.01, x, 0.44, z + 0.19);
+  }
+
+  function addBusStop(parent, x, z) {
+    addBox(parent, MAT_FENCE, 0.08, 2.4, 0.08, x - 1.2, 1.2, z - 0.45);
+    addBox(parent, MAT_FENCE, 0.08, 2.4, 0.08, x + 1.2, 1.2, z - 0.45);
+    addBox(parent, matStd(0x3a4a52, 0.8, 0.1), 2.9, 0.1, 1.25, x, 2.45, z - 0.1);
+    addBox(parent, sharedWood, 2.1, 0.08, 0.4, x, 0.5, z - 0.35);
+    addBox(parent, MAT_FENCE, 0.06, 0.5, 0.4, x - 0.9, 0.25, z - 0.35);
+    addBox(parent, MAT_FENCE, 0.06, 0.5, 0.4, x + 0.9, 0.25, z - 0.35);
+    addBox(parent, matBasic({ color: 0xc8d2c8 }), 0.7, 0.4, 0.03, x, 2.0, z - 0.55);
+    addCyl(parent, MAT_FENCE, 0.04, 2.2, x + 1.5, 1.1, z - 0.4);
+    addBox(parent, matBasic({ color: 0x3a6a54 }), 0.5, 0.3, 0.04, x + 1.5, 2.0, z - 0.4);
+  }
+
+  function addStreetClock(parent, x, z) {
+    addCyl(parent, MAT_FENCE, 0.065, 2.7, x, 1.35, z);
+    var face = addCyl(parent, matBasic({ color: 0xf0e7d2 }), 0.42, 0.05, x, 2.82, z);
+    face.rotation.x = Math.PI / 2;
+    var rim = new THREE.Mesh(GEO.torus, MAT_FENCE);
+    rim.position.set(x, 2.82, z + 0.035);
+    rim.scale.setScalar(0.42);
+    parent.add(rim);
+    addBar(parent, MAT_FENCE, new THREE.Vector3(x, 2.82, z + 0.06), new THREE.Vector3(x + 0.17, 2.9, z + 0.06), 0.018);
+    addBar(parent, MAT_FENCE, new THREE.Vector3(x, 2.82, z + 0.06), new THREE.Vector3(x - 0.05, 3.0, z + 0.06), 0.018);
+  }
+
+  function addTrafficLight(parent, x, z, dir) {
+    dir = dir || 1;
+    addCyl(parent, MAT_FENCE, 0.07, 3.6, x, 1.8, z);
+    addBar(parent, MAT_FENCE, new THREE.Vector3(x, 3.4, z), new THREE.Vector3(x + 2.2 * dir, 3.4, z), 0.05);
+    addBox(parent, matStd(0x2f3336, 0.8), 0.32, 0.8, 0.26, x + 2.1 * dir, 3.0, z);
+    var cols = [0xc94a3e, 0xd8a33a, 0x4a9a64];
+    for (var i = 0; i < 3; i++) {
+      addSphere(parent, matBasic({ color: cols[i], toneMapped: false }), 0.075, 0.075, 0.075,
+        x + 2.1 * dir, 3.26 - i * 0.22, z + 0.14);
+    }
+    addBox(parent, matBasic({ color: 0x3a6a54 }), 0.56, 0.22, 0.04, x, 2.55, z + 0.04);
+    addBox(parent, matBasic({ color: 0xd8e0d4 }), 0.34, 0.03, 0.01, x, 2.55, z + 0.07);
+  }
+
+  function addBollards(parent, x, z, n, vertical) {
+    for (var i = 0; i < n; i++) {
+      var bx = x + (vertical ? 0 : (i - (n - 1) / 2) * 0.5);
+      var bz = z + (vertical ? (i - (n - 1) / 2) * 0.55 : 0);
+      addCyl(parent, MAT_FENCE, 0.075, 0.7, bx, 0.35, bz);
+      addSphere(parent, MAT_FENCE, 0.085, 0.085, 0.085, bx, 0.71, bz);
+    }
+  }
+
+  function addConifer(parent, x, z, s) {
+    addBox(parent, MAT_LAWN_DARK, 1.0, 0.04, 1.0, x, 0.025, z).receiveShadow = true;
+    addCyl(parent, sharedTrunk, 0.12 * s, 1.5 * s, x, 0.75 * s, z);
+    addCyl(parent, sharedConifer, 0.95 * s, 1.1 * s, x, 1.55 * s, z, GEO.cone);
+    addCyl(parent, sharedConifer, 0.72 * s, 0.95 * s, x, 2.2 * s, z, GEO.cone);
+    addCyl(parent, sharedConifer, 0.5 * s, 0.85 * s, x, 2.8 * s, z, GEO.cone);
+  }
+
+  function addPicnicTable(parent, x, z) {
+    addBox(parent, sharedWood, 1.8, 0.08, 0.7, x, 0.72, z);
+    addBox(parent, sharedWood, 1.8, 0.06, 0.3, x, 0.45, z - 0.62);
+    addBox(parent, sharedWood, 1.8, 0.06, 0.3, x, 0.45, z + 0.62);
+    [-0.65, 0.65].forEach(function (ox) {
+      addBar(parent, MAT_FENCE, new THREE.Vector3(x + ox, 0, z - 0.55), new THREE.Vector3(x + ox, 0.72, z), 0.035);
+      addBar(parent, MAT_FENCE, new THREE.Vector3(x + ox, 0, z + 0.55), new THREE.Vector3(x + ox, 0.72, z), 0.035);
+    });
+  }
+
+  function addSwing(parent, x, z) {
+    [-1.15, 1.15].forEach(function (sx) {
+      addBar(parent, MAT_FENCE, new THREE.Vector3(x + sx - 0.45, 0, z), new THREE.Vector3(x + sx, 2.3, z), 0.05);
+      addBar(parent, MAT_FENCE, new THREE.Vector3(x + sx + 0.45, 0, z), new THREE.Vector3(x + sx, 2.3, z), 0.05);
+    });
+    addBar(parent, MAT_FENCE, new THREE.Vector3(x - 1.25, 2.3, z), new THREE.Vector3(x + 1.25, 2.3, z), 0.06);
+    [-0.45, 0.45].forEach(function (sx) {
+      addBar(parent, MAT_FENCE, new THREE.Vector3(x + sx - 0.28, 2.3, z), new THREE.Vector3(x + sx - 0.28, 0.7, z), 0.014);
+      addBar(parent, MAT_FENCE, new THREE.Vector3(x + sx + 0.28, 2.3, z), new THREE.Vector3(x + sx + 0.28, 0.7, z), 0.014);
+      addBox(parent, sharedWood, 0.68, 0.06, 0.3, x + sx, 0.66, z);
+    });
+  }
+
+  function addKiosk(parent, x, z) {
+    addBox(parent, matStd(0x6a5344, 0.9), 2.0, 2.2, 1.2, x, 1.1, z);
+    addBox(parent, matStd(0x3a4a42, 0.85), 2.3, 0.18, 1.5, x, 2.25, z);
+    addBox(parent, matBasic({ color: 0xd8cbb0 }), 1.2, 0.8, 0.03, x, 1.5, z + 0.62);
+    addBox(parent, sharedWood, 1.5, 0.08, 0.42, x, 1.0, z + 0.72);
+    addBox(parent, matStd(0x3a4a42, 0.85), 2.1, 0.1, 0.5, x, 2.4, z + 0.35);
+  }
+
+  function addSculpture(parent, x, z) {
+    addCyl(parent, MAT_STONE_WALL, 0.9, 0.4, x, 0.2, z);
+    var metal = matStd(0x8a8f8c, 0.4, 0.5);
+    var ring = new THREE.Mesh(GEO.torus, metal);
+    ring.position.set(x, 1.25, z);
+    ring.scale.setScalar(0.8);
+    parent.add(ring);
+    var ring2 = new THREE.Mesh(GEO.torus, metal);
+    ring2.position.set(x, 1.5, z);
+    ring2.scale.setScalar(0.52);
+    ring2.rotation.y = 0.8;
+    parent.add(ring2);
+    addSphere(parent, metal, 0.28, 0.28, 0.28, x, 1.98, z, GEO.ico);
+  }
+
+  function addLampClassic(parent, x, z) {
+    addCyl(parent, MAT_FENCE, 0.16, 0.3, x, 0.15, z);
+    addCyl(parent, MAT_FENCE, 0.055, 4.2, x, 2.1, z);
+    addBar(parent, MAT_FENCE, new THREE.Vector3(x - 0.85, 4.05, z), new THREE.Vector3(x + 0.85, 4.05, z), 0.04);
+    [-0.85, 0.85].forEach(function (ox) {
+      addCyl(parent, MAT_FENCE, 0.22, 0.18, x + ox, 4.0, z, GEO.cone);
+      var bulb = nightMat(matBasic({ color: 0xffe0b0, toneMapped: false }), 0xffe0b0, 0x5f5f5f);
+      addSphere(parent, bulb, 0.09, 0.09, 0.09, x + ox, 3.92, z);
+      nightSprite(addSprite(parent, sharedLampGlow, x + ox, 3.94, z, 2.2));
+    });
+  }
+
+  function addStreetFurniture(plan, s, r) {
+    var roll = r();
+    var z = s + 3.18;
+    if (roll < 0.15) addHydrant(A.group, -MODULE + 0.62, z);
+    else if (roll < 0.28) addMailbox(A.group, -0.68, z - 0.04);
+    else if (roll < 0.46) addTrashBin(A.group, -MODULE + 1.35, s + 2.92);
+    else if (roll < 0.58) addNewsBox(A.group, -1.22, s + 2.92);
+    else if (roll < 0.68) addBikeRack(A.group, -MODULE + 1.05, s + 2.55);
+    else if (roll < 0.76) addParkingMeter(A.group, -MODULE + 0.55, z);
+    else if (roll < 0.86) addCafeSet(A.group, -MODULE * 0.5, s + 2.0);
+    else if (roll < 0.92) addStreetClock(A.group, -MODULE + 0.5, z - 0.1);
+  }
+
   function buildFrontFence(plan, s, gateX) {
     var z = s - 0.12;
     var leftEnd = gateX - 0.85;
@@ -3848,6 +4531,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addGardenLantern(A.group, -MODULE * 0.5, -3.9);
     if (plan.bubbles) addBubbles(A.group, -MODULE * 0.5, -1.2);
     if (plan.lamp) addLamp(A.group, -MODULE * 0.5, 2.8);
+    if (r.chance(0.35)) addConifer(A.group, -2.0, -4.6, 0.7);
+    if (r.chance(0.3)) addTrashBin(A.group, -1.2, 3.0);
   }
 
   function buildPark(plan) {
@@ -3902,6 +4587,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addBox(A.group, MAT_STONE_WALL, 0.3, 0.9, 0.3, gx - 0.95, 0.45, -0.12);
       addBox(A.group, MAT_STONE_WALL, 0.3, 0.9, 0.3, gx + 0.95, 0.45, -0.12);
     }
+    var pr = rng(plan.seed + '|parkprops');
+    if (pr.chance(0.5)) addPicnicTable(A.group, gx + 3.1, -3.3);
+    if (pr.chance(0.42)) addSwing(A.group, gx + 2.9, -12.2);
+    if (pr.chance(0.4)) addConifer(A.group, gx - 3.2, -12.0, 0.9);
+    if (pr.chance(0.35)) addTrashBin(A.group, gx + 4.2, -1.3);
+    if (pr.chance(0.28)) addKiosk(A.group, gx - 3.2, -2.5);
+    if (pr.chance(0.25)) addBusStop(A.group, -1.8, 2.8);
   }
 
   function buildPlaza(plan) {
@@ -3948,6 +4640,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addPot(A.group, gx - 3.9, -2.0);
     if (plan.lamp) addLamp(A.group, gx + 3.6, 0.2);
     if (plan.lamp) addLamp(A.group, gx - 3.6, -13.6);
+    var pr = rng(plan.seed + '|plazaprops');
+    if (pr.chance(0.4)) addSculpture(A.group, gx + 4.0, -2.4);
+    if (pr.chance(0.35)) addStreetClock(A.group, gx - 3.9, -2.0);
+    if (pr.chance(0.3)) addKiosk(A.group, gx - 3.4, -12.3);
+    if (pr.chance(0.3)) addCafeSet(A.group, gx - 3.2, -9.9);
   }
 
   function buildSideStreet(plan) {
@@ -3964,13 +4661,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addPanel(A.group, zebraMat, roadW, 3.4, roadCx, -0.052, 1.6, -Math.PI / 2);
     // 中心虚线（整条横街只画一次）
     if (first) addPanel(A.group, crossDashMat, 0.34, 33, -MODULE + 0.15, -0.052, -20.4, -Math.PI / 2);
-    // 路口停牌
+    // 路口停牌与红绿灯
     if (first) {
       addCyl(A.group, MAT_FENCE, 0.035, 2.3, -1.0, 1.15, 0.85);
       var stop = addCyl(A.group, MAT_SIGN_RED, 0.34, 0.05, -1.0, 2.18, 0.85);
       stop.rotation.x = Math.PI / 2;
       addBox(A.group, sharedWrite, 0.42, 0.08, 0.02, -1.0, 2.18, 0.88);
+      addTrafficLight(A.group, -0.65, 1.95, -1);
     }
+    if (last) addBollards(A.group, -MODULE + 0.65, 0.7, 3, true);
     // 街道两侧的灯与树
     addLamp(A.group, first ? -0.65 : -MODULE + 0.65, -7.5);
     addTree(A.group, first ? -0.65 : -MODULE + 0.65, -13.5, 0.95);
@@ -4027,7 +4726,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     var r = rng(plan.seed + '|front');
-    if (plan.lamp) addLamp(A.group, -MODULE * 0.5, s + 2.85);
+    if (plan.lamp) {
+      if (r.chance(0.25)) addLampClassic(A.group, -MODULE * 0.5, s + 2.85);
+      else addLamp(A.group, -MODULE * 0.5, s + 2.85);
+    }
     if (plan.tree) {
       if (plan.type === 'detached') addTree(A.group, -MODULE * 0.2, s * 0.48, 0.9);
       else addTree(A.group, -MODULE * 0.78, s + 2.5, 0.85);
@@ -4045,6 +4747,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (plan.balloons) addBalloonBunch(A.group, gateX + 1.35, s - 0.2);
     if (plan.bubbles) addBubbles(A.group, gateX + 0.45, s + 1.05);
     if (r.chance(0.38)) addPuddle(A.group, -MODULE * 0.5, s + 4.0, 1.5 + r() * 0.8, 0.4 + r() * 0.2);
+    if (plan.crate) addCrateStack(A.group, clamp(gateX + 2.1, -MODULE + 0.7, -0.7), s + 0.55, r);
+    if (plan.cafeSet) addCafeSet(A.group, clamp(gateX - 2.6, -MODULE + 1.7, -1.7), s + 1.15);
+    if (plan.sandwich) addSandwichBoard(A.group, clamp(gateX + 1.8, -MODULE + 0.8, -0.8), s + 1.3);
+    addStreetFurniture(plan, s, r);
   }
 
   /* 每个地块的日常：白天人多摊多，傍晚整组隐藏 */
@@ -4064,7 +4770,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       A.dayGroup.add(mesh);
       A.walkers.push({
         mesh: mesh, x0: x0, x1: x1, dir: dir, baseY: baseY || 0,
-        speed: r.range(0.55, 0.95) * (opts.dog ? 0.8 : 1),
+        speed: r.range(0.55, 0.95) * (opts.dog ? 0.8 : 1) * (opts.elder ? 0.7 : 1),
         phase: r() * 6.28
       });
     }
@@ -4121,11 +4827,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var n = t === 'row' ? (r.chance(0.82) ? (r.chance(0.34) ? 2 : 1) : 0) : (r.chance(0.6) ? 1 : 0);
       for (i = 0; i < n; i++) {
         var dir = r.chance(0.5) ? 1 : -1;
-        if (r.chance(0.18)) addWalker(-9.2, -0.8, r.range(1.15, 2.95), dir, 0, { kid: true, scale: 0.62 });
+        if (r.chance(0.16)) addWalker(-9.2, -0.8, r.range(1.15, 2.95), dir, 0, { kid: true, scale: 0.62 });
+        else if (r.chance(0.16)) addWalker(-9.2, -0.8, r.range(1.15, 2.95), dir, 0, { elder: true, scale: 0.92 });
         else addWalker(-9.2, -0.8, r.range(1.15, 2.95), dir, 0, { dog: r.chance(0.26) });
       }
       if (r.chance(0.3)) addParkedCar(-MODULE * 0.5 + r.range(-1.4, 1.4), 4.75, 0, r.pick(['sedan', 'sedan', 'taxi']));
-      if (r.chance(0.26)) addParkedCar(-MODULE * 0.5, -9.7, 0, r.pick(['sedan', 'van']));
+      if (r.chance(0.08)) addParkedCar(-MODULE * 0.5 + 2.6, 4.75, 0, 'truck');
+      if (r.chance(0.26)) addParkedCar(-MODULE * 0.5, -9.7, 0, r.pick(['sedan', 'van', 'truck']));
       if (r.chance(0.42)) addBike(r.range(-8.6, -1.4), 2.92, r.chance(0.5) ? 0.16 : -0.2, r.chance(0.5));
       if (r.chance(0.3)) addBirds(-MODULE * 0.35, 2.7);
       if (t === 'row' && r.chance(0.14)) addVendor(-MODULE * 0.5, 1.7, r.pick(['fruit', 'flower', 'coffee']));
@@ -4350,10 +5058,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   function layoutCamera() {
     if (COVER) {
-      camZ = 26.8;
+      camZ = 28.6;
       camY = 4.9;
       lookAhead = 14.0;
-      lookY = 6.9;
+      lookY = 7.3;
       baseFov = 50;
     } else if (camera.aspect < 0.8) {
       camZ = 25.0;
