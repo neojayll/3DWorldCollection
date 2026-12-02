@@ -4308,8 +4308,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       r: [e.x, e.y, e.z]
     });
   }
-  function mergeLife(list) {
-    var pos = [], nor = [], col = [];
+  function mergeLife(list, withAlpha, withUV) {
+    var pos = [], nor = [], col = [], uvs = [];
     var m = new THREE.Matrix4();
     var q = new THREE.Quaternion();
     var e = new THREE.Euler();
@@ -4331,18 +4331,27 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       var pa = ng.attributes.position.array;
       var na = ng.attributes.normal.array;
+      var ua = withUV && ng.attributes.uv ? ng.attributes.uv.array : null;
+      var uo = it.uo === undefined ? 0 : it.uo;
       var c = new THREE.Color(it.color);
+      var aa = it.a === undefined ? 1 : it.a;
       for (var k = 0; k < pa.length; k += 3) {
         pos.push(pa[k], pa[k + 1], pa[k + 2]);
         nor.push(na[k], na[k + 1], na[k + 2]);
         col.push(c.r, c.g, c.b);
+        if (withAlpha) col.push(aa);
+        if (withUV) {
+          var ui = (k / 3) * 2;
+          uvs.push((ua ? ua[ui] : 0) + uo, ua ? ua[ui + 1] : 0);
+        }
       }
       ng.dispose();
     }
     var geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, withAlpha ? 4 : 3));
+    if (withUV) geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     return geo;
   }
   function lifeMesh(list) {
@@ -4412,35 +4421,148 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
   }
 
-  /* ---- 车辆车窗：深色 / 浅色 / 透明玻璃 / 开窗，随机分配 ---- */
-  var WIN_MATS = {
-    dark: new THREE.MeshStandardMaterial({ color: 0x18242a, roughness: 0.3, metalness: 0.32 }),
-    light: new THREE.MeshStandardMaterial({ color: 0x9db2b8, roughness: 0.22, metalness: 0.28 }),
-    clear: new THREE.MeshStandardMaterial({
-      color: 0xc6e0e6, transparent: true, opacity: 0.22,
-      roughness: 0.08, metalness: 0.08, depthWrite: false
-    })
-  };
-  function pickWindowStyle(r) {
-    var v = r();
-    if (v < 0.38) return 'clear';
-    if (v < 0.63) return 'dark';
-    if (v < 0.82) return 'light';
-    return 'open';
-  }
-  /* 厢车/货车驾驶室是实心车厢，透明窗会露出车身内壁，保持深/浅色玻璃 */
-  function carWindowStyle(r, kind) {
-    var style = pickWindowStyle(r);
-    if ((kind === 'van' || kind === 'truck') && (style === 'clear' || style === 'open')) {
-      style = r.chance(0.5) ? 'dark' : 'light';
+  /* ---- 车窗：每一块玻璃独立随机（深色/浅色/透明/开窗），透明玻璃带天空反光 ---- */
+  function makeGlassEnv() {
+    var c = document.createElement('canvas');
+    c.width = 256; c.height = 128;
+    var g = c.getContext('2d');
+    var sky = g.createLinearGradient(0, 0, 0, 128);
+    sky.addColorStop(0, '#3f7cbe');
+    sky.addColorStop(0.30, '#78b1d8');
+    sky.addColorStop(0.43, '#d7e9ec');
+    sky.addColorStop(0.50, '#ffe0b0');
+    sky.addColorStop(0.56, '#7a5f49');
+    sky.addColorStop(1, '#24222a');
+    g.fillStyle = sky;
+    g.fillRect(0, 0, 256, 128);
+    // 云带：让车窗上出现明亮的天空反光
+    g.fillStyle = 'rgba(255,255,250,0.55)';
+    for (var ci = 0; ci < 5; ci++) {
+      g.beginPath();
+      g.ellipse(20 + ci * 52, 38 + (ci % 2) * 9, 26, 7, 0, 0, Math.PI * 2);
+      g.fill();
     }
-    return style;
+    // 地平线附近的建筑剪影，让玻璃上出现竖向反光
+    g.fillStyle = 'rgba(35,30,38,0.78)';
+    var hs = [22, 34, 26, 44, 24, 38, 30, 48, 23, 36, 28, 42];
+    var hx = 0;
+    for (var i = 0; i < hs.length; i++) {
+      var bw = 22 + (i % 3) * 5;
+      g.fillRect(hx, 76 - hs[i], bw - 3, hs[i] + 8);
+      hx += bw;
+    }
+    // 建筑窗格亮点
+    g.fillStyle = 'rgba(255,226,170,0.35)';
+    for (var wx = 6; wx < 256; wx += 11) {
+      for (var wy = 40; wy < 70; wy += 9) {
+        if ((wx + wy) % 3 === 0) g.fillRect(wx, wy, 2, 2);
+      }
+    }
+    // 太阳亮斑
+    var sun = g.createRadialGradient(200, 42, 1, 200, 42, 30);
+    sun.addColorStop(0, 'rgba(255,250,225,1)');
+    sun.addColorStop(0.35, 'rgba(255,228,178,0.5)');
+    sun.addColorStop(1, 'rgba(255,228,178,0)');
+    g.fillStyle = sun;
+    g.fillRect(0, 0, 256, 128);
+    var t = new THREE.CanvasTexture(c);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   }
-  function vehicleWindowMesh(list, style, track) {
-    if (!list.length || style === 'open') return null;
-    var geo = mergeLife(list);
-    if (track) A.geos.push(geo);
-    return new THREE.Mesh(geo, WIN_MATS[style]);
+  var glassSrc = makeGlassEnv();
+  var GLASS_ENV = glassSrc;
+  try {
+    var glassPmrem = new THREE.PMREMGenerator(renderer);
+    GLASS_ENV = glassPmrem.fromEquirectangular(glassSrc).texture;
+    glassPmrem.dispose();
+    glassSrc.dispose();
+  } catch (glassErr) {}
+  function makeGlareTex() {
+    var c = document.createElement('canvas');
+    c.width = 256; c.height = 256;
+    var g = c.getContext('2d');
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, 256, 256);
+    var grd = g.createLinearGradient(0, 256, 256, 0);
+    grd.addColorStop(0.00, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.36, 'rgba(255,255,255,0)');
+    grd.addColorStop(0.45, 'rgba(255,255,255,0.28)');
+    grd.addColorStop(0.50, 'rgba(255,255,255,0.85)');
+    grd.addColorStop(0.55, 'rgba(255,255,255,0.3)');
+    grd.addColorStop(0.64, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, 256, 256);
+    var grd2 = g.createLinearGradient(0, 256, 256, 0);
+    grd2.addColorStop(0.00, 'rgba(255,244,220,0)');
+    grd2.addColorStop(0.58, 'rgba(255,244,220,0)');
+    grd2.addColorStop(0.62, 'rgba(255,244,220,0.18)');
+    grd2.addColorStop(0.66, 'rgba(255,244,220,0)');
+    g.fillStyle = grd2;
+    g.fillRect(0, 0, 256, 256);
+    var t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if ('colorSpace' in t) t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  var GLARE_TEX = makeGlareTex();
+  var WIN_CLEAR_MAT = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, vertexColors: true, transparent: true, opacity: 1,
+    roughness: 0.03, metalness: 0.18, envMap: GLASS_ENV, envMapIntensity: 2.0,
+    clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.5, depthWrite: false,
+    emissive: 0xffffff, emissiveMap: GLARE_TEX, emissiveIntensity: 1.1
+  });
+  var WIN_OPAQUE_MAT = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff, vertexColors: true,
+    roughness: 0.03, metalness: 0.72, envMap: GLASS_ENV, envMapIntensity: 1.6,
+    clearcoat: 1, clearcoatRoughness: 0.02, ior: 1.5,
+    emissive: 0xffffff, emissiveMap: GLARE_TEX, emissiveIntensity: 0.22
+  });
+
+  function glassPart(list, r, geo, sx, sy, sz, x, y, z, rx, ry, rz, opts) {
+    opts = opts || {};
+    var color, a;
+    if (opts.forceOpaque) {
+      color = r.chance(0.55) ? r.pick([0x1a242a, 0x222c31, 0x161e23]) : r.pick([0xaebfc4, 0xc4d2d4, 0x9fb0b6]);
+      a = 1;
+    } else {
+      var roll = r();
+      var clearP = opts.front ? 0.78 : 0.60;
+      var openP = opts.front ? 0.08 : 0.15;
+      var lightP = opts.front ? 0.07 : 0.12;
+      if (roll < clearP) {
+        color = r.pick([0xd8ecf2, 0xc8dde4, 0xe4ebe6, 0xd2e1e9, 0xbdd2da]);
+        a = opts.front ? (0.06 + r() * 0.15) : (0.09 + r() * 0.27);
+      } else if (roll < clearP + openP) {
+        return; // 开窗
+      } else if (roll < clearP + openP + lightP) {
+        color = r.pick([0xaebfc4, 0xc4d2d4, 0x9fb0b6]);
+        a = 1;
+      } else {
+        color = r.pick([0x1a242a, 0x222c31, 0x161e23]);
+        a = 1;
+      }
+    }
+    list.push({ geo: geo, color: color, s: [sx, sy, sz], p: [x, y, z], r: [rx || 0, ry || 0, rz || 0], a: a, uo: r() });
+  }
+
+  function addWindowMeshes(parent, list, track) {
+    var opaque = [], clear = [];
+    for (var i = 0; i < list.length; i++) {
+      var p = list[i];
+      if (p.a >= 0.999) opaque.push(p);
+      else if (p.a > 0.001) clear.push(p);
+    }
+    if (opaque.length) {
+      var og = mergeLife(opaque, false, true);
+      if (track) A.geos.push(og);
+      parent.add(new THREE.Mesh(og, WIN_OPAQUE_MAT));
+    }
+    if (clear.length) {
+      var cg = mergeLife(clear, true, true);
+      if (track) A.geos.push(cg);
+      parent.add(new THREE.Mesh(cg, WIN_CLEAR_MAT));
+    }
   }
   function addSeatedPerson(list, r, x, y, z) {
     lifePart(list, LIFE_GEO.box, r.pick(SHIRT_TONES), 0.34, 0.34, 0.24, x, y, z);
@@ -4494,13 +4616,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (r.chance(0.4)) addSeatedPerson(list, r, 1.1, 1.86, 0);
   }
 
-  function addCarParts(body, glass, r, kind, forceColor, interior) {
+  function addCarParts(body, glass, r, kind, forceColor) {
     var van = kind === 'van';
     var truck = kind === 'truck';
     var taxi = kind === 'taxi';
     var bodyCol = forceColor || r.pick([0x8d4a44, 0x3f5a6c, 0xc9c2b0, 0x525b56, 0x7a6a4c, 0x5a3f4c]);
     if (taxi) bodyCol = 0xc9a53e;
-    var glassCol = 0x27333a;
     var dark = 0x222428;
     var bw = truck ? 2.05 : (van ? 1.98 : 1.78);
     var bl = truck ? 5.0 : (van ? 4.6 : 4.2);
@@ -4508,39 +4629,47 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var by = 0.56;
     lifePart(body, LIFE_GEO.box, dark, bl * 0.96, 0.16, bw * 0.94, 0, 0.34, 0);
     lifePart(body, LIFE_GEO.box, bodyCol, bl, bh, bw, 0, by + bh / 2, 0);
-    if (truck) {
-      lifePart(body, LIFE_GEO.box, 0xd2c9b6, 3.1, 1.55, bw * 0.96, -0.8, by + bh + 0.75, 0);
-      lifePart(body, LIFE_GEO.box, 0x8a7a68, 2.7, 0.12, bw * 0.99, -0.8, by + bh + 0.98, 0);
-      lifePart(body, LIFE_GEO.box, bodyCol, 1.55, 1.0, bw * 0.94, 1.65, by + bh + 0.45, 0);
-      lifePart(glass, LIFE_GEO.box, glassCol, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0);
-      lifePart(glass, LIFE_GEO.box, glassCol, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48);
-      lifePart(glass, LIFE_GEO.box, glassCol, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48);
-      lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0);
-      lifePart(body, LIFE_GEO.box, dark, 0.03, 0.8, 0.02, -2.37, by + bh + 0.7, 0);
-      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, bw * 0.5 + 0.08);
-      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, -bw * 0.5 - 0.08);
-    } else if (van) {
-      // 货箱 + 驾驶室，侧面开窗，避免像一个白盒子
-      lifePart(body, LIFE_GEO.box, bodyCol, 3.05, 0.62, bw * 0.98, -0.6, by + bh + 0.29, 0);
-      lifePart(body, LIFE_GEO.box, bodyCol, 1.15, 0.4, bw * 0.94, 1.5, by + bh + 0.2, 0);
-      lifePart(glass, LIFE_GEO.box, glassCol, 0.09, 0.44, bw * 0.82, 2.1, by + bh + 0.16, 0);
-      lifePart(glass, LIFE_GEO.box, glassCol, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, bw * 0.5 + 0.005);
-      lifePart(glass, LIFE_GEO.box, glassCol, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, -bw * 0.5 - 0.005);
-      lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.32, bw * 0.64, -2.14, by + bh + 0.24, 0);
-      lifePart(body, LIFE_GEO.box, dark, 0.03, 0.66, 0.02, -2.15, by + bh * 0.5 + 0.1, 0);
-      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, bw * 0.5 + 0.08);
-      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, -bw * 0.5 - 0.08);
+    if (truck || van) {
+      var op = { forceOpaque: true };
+      if (truck) {
+        lifePart(body, LIFE_GEO.box, 0xd2c9b6, 3.1, 1.55, bw * 0.96, -0.8, by + bh + 0.75, 0);
+        lifePart(body, LIFE_GEO.box, 0x8a7a68, 2.7, 0.12, bw * 0.99, -0.8, by + bh + 0.98, 0);
+        lifePart(body, LIFE_GEO.box, bodyCol, 1.55, 1.0, bw * 0.94, 1.65, by + bh + 0.45, 0);
+        glassPart(glass, r, LIFE_GEO.box, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0, 0, 0, 0, op);
+        lifePart(body, LIFE_GEO.box, dark, 0.03, 0.8, 0.02, -2.37, by + bh + 0.7, 0);
+        lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, bw * 0.5 + 0.08);
+        lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, -bw * 0.5 - 0.08);
+      } else {
+        // 货箱 + 驾驶室，侧面开窗，避免像一个白盒子
+        lifePart(body, LIFE_GEO.box, bodyCol, 3.05, 0.62, bw * 0.98, -0.6, by + bh + 0.29, 0);
+        lifePart(body, LIFE_GEO.box, bodyCol, 1.15, 0.4, bw * 0.94, 1.5, by + bh + 0.2, 0);
+        glassPart(glass, r, LIFE_GEO.box, 0.09, 0.44, bw * 0.82, 2.1, by + bh + 0.16, 0, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, bw * 0.5 + 0.005, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, -bw * 0.5 - 0.005, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 0.05, 0.32, bw * 0.64, -2.14, by + bh + 0.24, 0, 0, 0, 0, op);
+        lifePart(body, LIFE_GEO.box, dark, 0.03, 0.66, 0.02, -2.15, by + bh * 0.5 + 0.1, 0);
+        lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, bw * 0.5 + 0.08);
+        lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, -bw * 0.5 - 0.08);
+      }
     } else {
-      lifePart(glass, LIFE_GEO.box, glassCol, bl * 0.5, 0.44, bw * 0.9, -0.1, by + bh + 0.16, 0);
+      var cabY = by + bh + 0.16;
+      // 前后侧窗分成两块，每块玻璃独立随机透明度
+      [-0.6, 0.42].forEach(function (px) {
+        glassPart(glass, r, LIFE_GEO.box, 0.98, 0.42, 0.035, px, cabY, bw * 0.46);
+        glassPart(glass, r, LIFE_GEO.box, 0.98, 0.42, 0.035, px, cabY, -bw * 0.46);
+      });
+      glassPart(glass, r, LIFE_GEO.box, 0.035, 0.42, bw * 0.84, 0.94, cabY, 0, 0, 0, 0, { front: true });
+      glassPart(glass, r, LIFE_GEO.box, 0.035, 0.42, bw * 0.84, -1.14, cabY, 0, 0, 0, 0, { front: true });
       lifePart(body, LIFE_GEO.box, bodyCol, bl * 0.54, 0.12, bw * 0.94, -0.1, by + bh + 0.42, 0);
-      lifePart(glass, LIFE_GEO.box, glassCol, 1.9, 0.3, 0.04, -0.06, by + bh + 0.16, bw * 0.46);
-      lifePart(glass, LIFE_GEO.box, glassCol, 1.9, 0.3, 0.04, -0.06, by + bh + 0.16, -bw * 0.46);
       // 车窗立柱：开窗时仍保留硬顶和骨架
       [-1.03, -0.1, 1.03].forEach(function (px) {
         lifePart(body, LIFE_GEO.box, bodyCol, 0.075, 0.44, 0.06, px, by + bh + 0.16, bw * 0.47);
         lifePart(body, LIFE_GEO.box, bodyCol, 0.075, 0.44, 0.06, px, by + bh + 0.16, -bw * 0.47);
       });
-      if (interior) addCarInterior(body, r);
+      addCarInterior(body, r);
     }
     var wz = bw * 0.46;
     var wx = bl * 0.31;
@@ -4560,10 +4689,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
   }
 
-  function addBusParts(body, glass, r, forceColor, interior) {
+  function addBusParts(body, glass, r, forceColor) {
     var paint = forceColor || 0x6f7c6a;
     var cream = 0xd8cfb8;
-    var glassCol = 0x2a3840;
     var dark = 0x232528;
     var L = 9.2, W = 2.42;
     lifePart(body, LIFE_GEO.box, dark, L * 0.97, 0.2, W * 0.94, 0, 0.42, 0);
@@ -4579,19 +4707,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       lifePart(body, LIFE_GEO.box, paint, 0.18, 0.72, 0.16, px, 2.08, W * 0.5 - 0.08);
       lifePart(body, LIFE_GEO.box, paint, 0.18, 0.72, 0.16, px, 2.08, -W * 0.5 + 0.08);
     });
-    // 侧窗与窗柱
-    lifePart(glass, LIFE_GEO.box, glassCol, L * 0.88, 0.68, 0.035, 0, 2.08, W * 0.5 + 0.001);
-    lifePart(glass, LIFE_GEO.box, glassCol, L * 0.88, 0.68, 0.035, 0, 2.08, -W * 0.5 - 0.001);
+    // 窗柱 + 每格独立玻璃，透明度逐格随机
     for (var bx = -3.6; bx <= 3.61; bx += 1.2) {
       lifePart(body, LIFE_GEO.box, paint, 0.13, 0.74, 0.05, bx, 2.08, W * 0.5 + 0.03);
       lifePart(body, LIFE_GEO.box, paint, 0.13, 0.74, 0.05, bx, 2.08, -W * 0.5 - 0.03);
     }
+    for (var gx = -3.0; gx <= 3.01; gx += 1.2) {
+      glassPart(glass, r, LIFE_GEO.box, 1.04, 0.68, 0.03, gx, 2.08, W * 0.5 + 0.001);
+      glassPart(glass, r, LIFE_GEO.box, 1.04, 0.68, 0.03, gx, 2.08, -W * 0.5 - 0.001);
+    }
     // 前后风挡
-    lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.95, W * 0.84, L * 0.5 + 0.01, 2.2, 0);
-    lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.85, W * 0.8, -L * 0.5 - 0.01, 2.16, 0);
+    glassPart(glass, r, LIFE_GEO.box, 0.05, 0.95, W * 0.84, L * 0.5 + 0.01, 2.2, 0, 0, 0, 0, { front: true });
+    glassPart(glass, r, LIFE_GEO.box, 0.05, 0.85, W * 0.8, -L * 0.5 - 0.01, 2.16, 0, 0, 0, 0, { front: true });
     lifePart(body, LIFE_GEO.box, cream, 1.1, 0.34, 0.05, L * 0.5 + 0.04, 2.9, 0);
     // 近侧车门（朝人行道）与踏板
-    lifePart(glass, LIFE_GEO.box, glassCol, 1.08, 1.7, 0.04, -0.9, 1.72, -W * 0.5 - 0.025);
+    glassPart(glass, r, LIFE_GEO.box, 1.08, 1.7, 0.04, -0.9, 1.72, -W * 0.5 - 0.025);
     lifePart(body, LIFE_GEO.box, dark, 1.2, 0.12, 0.5, -0.9, 0.18, -W * 0.5 - 0.22);
     lifePart(body, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -1.46, 1.72, -W * 0.5 - 0.04);
     lifePart(body, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -0.34, 1.72, -W * 0.5 - 0.04);
@@ -4608,7 +4738,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     lifePart(body, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.16, 0.32, L * 0.5 + 0.02, 0.72, -W * 0.34);
     lifePart(body, LIFE_GEO.box, 0x9c3a34, 0.06, 0.14, 0.26, -L * 0.5 - 0.02, 0.72, W * 0.34);
     lifePart(body, LIFE_GEO.box, 0x9c3a34, 0.06, 0.14, 0.26, -L * 0.5 - 0.02, 0.72, -W * 0.34);
-    if (interior) addBusInterior(body, r);
+    addBusInterior(body, r);
   }
 
   function addBikeParts(list, r, ebike) {
@@ -4710,20 +4840,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var sp = specs[i];
       var r = rng('mover' + i);
       var body = [], win = [];
-      var style;
-      if (sp.kind === 'bus') {
-        style = pickWindowStyle(r);
-        addBusParts(body, win, r, sp.color, style === 'clear' || style === 'open');
-      } else {
-        style = carWindowStyle(r, sp.kind);
-        addCarParts(body, win, r, sp.kind, sp.color, style === 'clear' || style === 'open');
-      }
+      if (sp.kind === 'bus') addBusParts(body, win, r, sp.color);
+      else addCarParts(body, win, r, sp.kind, sp.color);
       var geo = mergeLife(body);
       moverGeo.push(geo);
       var grp = new THREE.Group();
       grp.add(new THREE.Mesh(geo, LIFE_MAT));
-      var winMesh = vehicleWindowMesh(win, style, false);
-      if (winMesh) grp.add(winMesh);
+      addWindowMeshes(grp, win, false);
       var frontX = sp.kind === 'bus' ? 4.55 : 2.16;
       var lightY = sp.kind === 'bus' ? 0.98 : 0.66;
       var lightZ = sp.kind === 'bus' ? 0.84 : 0.58;
@@ -5558,12 +5681,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     function addParkedBus(busX, busZ) {
       var body = [], win = [];
-      var style = pickWindowStyle(r);
-      addBusParts(body, win, r, 0x6d7a66, style === 'clear' || style === 'open');
+      addBusParts(body, win, r, 0x6d7a66);
       var bus = new THREE.Group();
       bus.add(lifeMesh(body));
-      var winMesh = vehicleWindowMesh(win, style, true);
-      if (winMesh) bus.add(winMesh);
+      addWindowMeshes(bus, win, true);
       bus.position.set(busX, -0.02, busZ);
       bus.rotation.y = 0;
       A.group.add(bus);
@@ -5595,14 +5716,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     function addParkedCar(x, z, ry, kind, y) {
       var k = kind || 'sedan';
-      var style = carWindowStyle(r, k);
       var body = [], win = [];
-      addCarParts(body, win, r, k, undefined,
-        (k !== 'van' && k !== 'truck') && (style === 'clear' || style === 'open'));
+      addCarParts(body, win, r, k);
       var car = new THREE.Group();
       car.add(lifeMesh(body));
-      var winMesh = vehicleWindowMesh(win, style, true);
-      if (winMesh) car.add(winMesh);
+      addWindowMeshes(car, win, true);
       car.position.set(x, y === undefined ? -0.145 : y, z);
       if (ry) car.rotation.y = ry;
       A.group.add(car);
@@ -5825,6 +5943,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     sharedShopPool.opacity = c.shopPool;
     for (var b = 0; b < balloonMats.length; b++) balloonMats[b].emissiveIntensity = c.balloons;
     moverLightMat.opacity = isDusk ? 0.9 : 0;
+    // 傍晚减弱白天天空在车窗上的反光，避免玻璃像白天一样亮
+    WIN_CLEAR_MAT.envMapIntensity = isDusk ? 0.75 : 2.0;
+    WIN_OPAQUE_MAT.envMapIntensity = isDusk ? 0.55 : 1.6;
+    WIN_CLEAR_MAT.emissiveIntensity = isDusk ? 0.45 : 1.1;
+    WIN_OPAQUE_MAT.emissiveIntensity = isDusk ? 0.12 : 0.22;
   }
 
   function updateTimeButton() {
