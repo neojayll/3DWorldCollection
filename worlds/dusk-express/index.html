@@ -693,6 +693,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
   function lerp(a, b, t) { return a + (b - a) * t; }
   function smooth(a, b, x) { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); }
+  // deterministic 2D value hash: the same world spot always gets the same tint or
+  // scatter offset, so ground colours line up across tile seams and a recycled
+  // tile no longer pops in with a fresh random speckle
+  function vhash(a, b) {
+    var n = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+    return n - Math.floor(n);
+  }
   weatherTimer = rand(16, 28);
 
   function facetColors(geometry, colorA, colorB, pick) {
@@ -773,7 +780,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var carWinMat = new THREE.MeshStandardMaterial({ color: '#241a12', emissive: '#ffb37a', emissiveIntensity: 1.7, roughness: 0.5 });
   var villageWinMat = new THREE.MeshStandardMaterial({ color: '#241a12', emissive: '#ffc98f', emissiveIntensity: 1.5, roughness: 0.6 });
   // valley ground gets its own material so snow/wet tinting doesn't affect the train
-  var groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true });
+  // smooth shading: the height field is sampled on a coarse grid and flatShading made
+  // every quad a visible plate (crumpled-paper look). Props stay hard-faceted because
+  // facetColors hands out per-triangle normals on non-indexed geometry.
+  var groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false });
 
   // normal-weighted snow: upward faces collect snow, walls stay bare
   var groundSnowU = { value: 0 }, stoneSnowU = { value: 0 };
@@ -1729,10 +1739,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
   function profileH(p, x, z) {
     var h = p.base + p.sub;
-    h += p.hFar * clamp((-z - 40) / 18, 0, 1);
-    h += p.hNear * clamp((z - 30) / 26, 0, 1);
-    var flat = clamp((Math.abs(z) - 11) / 9, 0, 1);
-    h += p.und * (0.5 * Math.sin(x * 0.2618) * Math.cos(z * 0.09) + 0.1 * Math.sin(z * 0.5)) * flat;
+    // smoothstep ramps instead of linear clamps: the old hard clamp edges left a
+    // crease line across the whole world at z = -40, -58, 30 and 56
+    h += p.hFar * smooth(40, 58, -z);
+    h += p.hNear * smooth(30, 56, z);
+    var flat = smooth(11, 20, Math.abs(z));
+    // x is WORLD x here (groundHeightAt and buildTile pass it), so undulation no
+    // longer has to be commensurate with the 48 m tile. These wavelengths (33 m,
+    // 56 m, 20 m) are incommensurate with the tile, which removes both the per-tile
+    // repetition and the old artefact where the height field flattened to zero on
+    // every seam. All stay above ~10 samples per wave on the 2 m x 5 m ground grid.
+    h += p.und * (0.44 * Math.sin(x * 0.19) * Math.cos(z * 0.09)
+      + 0.30 * Math.cos(x * 0.113) * Math.sin(z * 0.115)
+      + 0.14 * Math.sin(x * 0.317 + 1.0) * Math.cos(z * 0.21)) * flat;
     return h;
   }
   // sea level follows the blended terrain base: shallow surf on a ground-level
@@ -1742,6 +1761,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var ws = BIOMES[biome].water;
     for (var i = 0; i < ws.length; i++) if (z >= ws[i][0] && z <= ws[i][1]) return true;
     return false;
+  }
+  // Water membership is blended across a region boundary just like the terrain
+  // palette/height are; otherwise a shore snaps on/off as a vertical step even
+  // though the surrounding hills blend smoothly.
+  function waterFactor(W, z) {
+    var r = regionAt(W), cur = inWater(r.biome, z) ? 1 : 0;
+    var d = Math.min(W - r.start, r.end - W);
+    if (d >= BLEND) return cur;
+    var sampleW = W - r.start < BLEND ? W - BLEND : W + BLEND;
+    var other = inWater(regionAt(sampleW).biome, z) ? 1 : 0;
+    if (other === cur) return cur;
+    return 0.5 + (cur - 0.5) * smooth(0, BLEND, d);
   }
   // track structure library: viaduct over water/canyons, embankment on open land
   function trackAt(W) { return trackParam || BIOMES[regionAt(W).biome].track; }
@@ -1755,17 +1786,22 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var tf = trackF(W, 14);
     if (tf < 0.001) return h;
     var az = Math.abs(z), bed = -0.33;
-    var run = clamp((h - bed) * 1.15, 2, 18);
-    var k = az < 6 ? 1 : (az < 6 + run ? 1 - (az - 6) / run : 0);
-    return k > 0 ? lerp(h, Math.min(h, bed), k * tf) : h;
+    // run now starts at the actual fill height instead of being clamped into
+    // [2,18], and the falloff is a smoothstep: the old linear ramp had slope
+    // breaks at az=6 and az=6+run, which showed as a shelf ringing the track
+    var run = 3 + Math.max(0, Math.min((h - bed) * 1.15, 20));
+    var k = 1 - smooth(6, 6 + run, az);
+    return k > 0.0001 ? lerp(h, Math.min(h, bed), k * tf) : h;
   }
 
-  // height of the laid ground under a world point (same field as buildTile)
+  // height of the laid ground under a world point (same field as buildTile).
+  // profileH is sampled in WORLD x now, so tiles no longer repeat one 48 m cell
+  // and no seam-matching wrap is needed.
   function groundHeightAt(W, z) {
     var p = paramsAt(W);
-    var xl = ((W + 24) % 48 + 48) % 48 - 24;
-    var h = profileH(p, xl, z);
-    if (inWater(regionAt(W).biome, z)) h = Math.min(h, waterLevel(W) - 0.6);
+    var h = profileH(p, W, z);
+    var wf = waterFactor(W, z);
+    if (wf > 0) h = lerp(h, Math.min(h, waterLevel(W) - 0.6), wf);
     return corridorH(h, W, z);
   }
 
@@ -1869,6 +1905,48 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     reed.translate(x, gH(x, z) + 0.4, z);
     parts.push(facetColors(reed, '#2a3226', '#36402c', function () { return rnd(); }));
   }
+  // Grass: one merged, non-instanced blade layer (5 triangles per tuft, pushed into
+  // the tile's existing merged mesh, so no extra draw call). Positions, heights and
+  // tints come from vhash on the tuft index plus the tile's world x, so a tile rebuild
+  // paints exactly the same meadow and nothing depends on the rnd() stream. Blades
+  // stay clear of the rail corridor (|z| < 12) and of any water zone of the biome.
+  function grassParts(parts, gH, ctx, x0, x1, n, ca, cb) {
+    var pos = [], col = [];
+    var cA = new THREE.Color(ca), cB = new THREE.Color(cb), c = new THREE.Color();
+    var SEG = 5, TAU = Math.PI * 2, w0 = ctx.w;
+    for (var i = 0; i < n; i++) {
+      var hx = vhash(i * 1.618 + x0, w0 * 0.13 + 11.1);
+      var hz = vhash(i * 2.718 + x1, w0 * 0.29 - 7.3);
+      var hs = vhash(i * 3.414 + 5.7, w0 * 0.07 + 3.1);
+      var gx = lerp(x0 + 1, x1 - 1, hx);
+      var gz = (hz < 0.5 ? 1 : -1) * (12 + vhash(i * 4.13, w0 + hz * 40) * 56);
+      if (waterFactor(w0 + gx, gz) > 0.5) continue;
+      var gy = gH(gx, gz);
+      if (!isFinite(gy)) continue;
+      var hh = 0.45 + hs * 0.55;
+      var rad = 0.085 + hx * 0.09;
+      var ang = hz * TAU;
+      // the lean has to stay small against the blade height: a tip offset much
+      // beyond rad * cos(PI/SEG) flips the far faces, and the merged tile mesh is
+      // rendered FrontSide, so a flipped blade disappears
+      var tipx = gx + (hs - 0.5) * 0.09, tipz = gz + (hz - 0.5) * 0.09;
+      c.copy(cA).lerp(cB, 0.2 + hs * 0.5 + hx * 0.3);
+      for (var s = 0; s < SEG; s++) {
+        var a1 = ang + s / SEG * TAU, a2 = ang + (s + 1) / SEG * TAU;
+        // wound inward-first so the cone faces point outward (material is FrontSide)
+        pos.push(gx + Math.cos(a2) * rad, gy, gz + Math.sin(a2) * rad);
+        pos.push(gx + Math.cos(a1) * rad, gy, gz + Math.sin(a1) * rad);
+        pos.push(tipx, gy + hh, tipz);
+        col.push(c.r, c.g, c.b, c.r, c.g, c.b, c.r, c.g, c.b);
+      }
+    }
+    if (!pos.length) return;
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeVertexNormals();
+    parts.push(g);
+  }
   function wispAt(ctx, x, y, z) {
     var ws = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: '#c8ccd4', transparent: true, opacity: 0, depthWrite: false, fog: true }));
     ws.position.set(x, y, z);
@@ -1930,17 +2008,23 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   /* ------------------------- biome prop builders ------------------------- */
 
   function propsValley(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, variant = ctx.idx % 4, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
-    for (var t = 0; t < Math.round(26 * k); t++) {
+    // kk floors the per-region coverage: on a tile that straddles a boundary k drops
+    // to ~0.3, which used to thin (or gate out) the scenery to nothing
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55);
+    var variant = ctx.idx % 4, parts = ctx.parts, gH = ctx.gH;
+    // overshoot the tile bounds instead of insetting by 2 m: the old clamp left a
+    // 4 m props-free band on every 48 m seam
+    function rx() { return rand(x0 - 6, x1 + 6); }
+    grassParts(parts, gH, ctx, x0, x1, Math.round(760 * kk), '#4a7a34', '#6f9346');
+    for (var t = 0; t < Math.round(26 * kk); t++) {
       var tx = rx(), tz = rnd() < 0.55 ? rand(13, 72) : rand(-78, -36);
       if (Math.abs(tz + 26) < 8.5) continue;
       _px = tx; treeParts(parts, tx, tz);
     }
-    for (var r = 0; r < Math.round(7 * k); r++) { _px = rx(); rockParts(parts, _px, rnd() < 0.5 ? rand(12, 60) : rand(-70, -35), rand(0.3, 0.8)); }
+    for (var r = 0; r < Math.round(7 * kk); r++) { _px = rx(); rockParts(parts, _px, rnd() < 0.5 ? rand(12, 60) : rand(-70, -35), rand(0.3, 0.8)); }
     var spots = [];
     function cluster(n, zMin, zMax, face) {
-      for (var h = 0; h < Math.round(n * k); h++) {
+      for (var h = 0; h < Math.round(n * kk); h++) {
         var hx = rx(), hz = rand(zMin, zMax), ok = true;
         for (var s = 0; s < spots.length; s++) if (Math.hypot(spots[s].x - hx, spots[s].z - hz) < 6) { ok = false; break; }
         if (!ok) continue;
@@ -1950,9 +2034,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         reflStreaks.push({ rec: rs, phase: rnd() * 6.28, ti: ctx.idx });
       }
     }
-    if (variant === 0) cluster(3, -66, -48, 1);
+    if (variant === 0) cluster(4, -66, -48, 1);
     else if (variant === 1) {
-      cluster(4, -72, -46, 1);
+      cluster(5, -72, -46, 1);
       var cx = rx(), cz = rand(-64, -50); _px = cx;
       var by = baseY(cz);
       parts.push(facetColors(box(2.2, 6.5, 2.2, cx, by + 3.25, cz), '#6a6a72', '#7c7c84', function () { return rnd(); }));
@@ -1965,20 +2049,20 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var cg = addBGlow(cx, by + 4.8, cz + 1.2, 2.6, 0.35, '#ffe9d5', ctx.group);
       tileGlows.push({ rec: cg, phase: rnd() * 6.28, ti: ctx.idx });
     }
-    else if (variant === 2) { cluster(2, -58, -46, 1); cluster(1, 20, 28, -1); }
-    else cluster(3, -70, -50, 1);
+    else if (variant === 2) { cluster(3, -58, -46, 1); cluster(1, 20, 28, -1); }
+    else cluster(4, -70, -50, 1);
     fieldParts(parts, gH, rand(x0 + 4, x0 + 14), rand(18, 30), rand(7, 11), rand(5, 8), '#7a6a30', '#8a7a3c');
     fieldParts(parts, gH, rand(x1 - 14, x1 - 4), rand(20, 34), rand(6, 10), rand(5, 8), '#4a6a2c', '#5a7a36');
-    for (var hs = 0; hs < Math.round(2 * k); hs++) {
+    for (var hs = 0; hs < Math.round(2 * kk); hs++) {
       var hx2 = rx(), hz2 = rand(14, 36);
       var hay = new THREE.ConeGeometry(0.7, 1.1, 6);
       hay.translate(hx2, gH(hx2, hz2) + 0.5, hz2);
       parts.push(facetColors(hay, '#8a7434', '#9a8440', function () { return rnd(); }));
     }
-    if (variant === 0 || variant === 3) for (var sh = 0; sh < Math.round(4 * k); sh++) sheepParts(parts, gH, rx(), rand(-58, -42));
-    for (var rd2 = 0; rd2 < Math.round(12 * k); rd2++) reedParts(parts, gH, rx(), rnd() < 0.5 ? -19.5 + rand(-0.6, 0.6) : -32.5 + rand(-0.6, 0.6));
-    if ((variant === 1 || variant === 3) && k > 0.6) windmillAt(ctx, rx(), rand(-70, -56));
-    if ((variant === 0 || variant === 2) && k > 0.6) {
+    if (variant !== 1 && variant !== 2) for (var sh = 0; sh < Math.round(5 * kk); sh++) sheepParts(parts, gH, rx(), rand(-58, -42));
+    for (var rd2 = 0; rd2 < Math.round(12 * kk); rd2++) reedParts(parts, gH, rx(), rnd() < 0.5 ? -19.5 + rand(-0.6, 0.6) : -32.5 + rand(-0.6, 0.6));
+    if ((variant === 1 || variant === 3) && k > 0.25) windmillAt(ctx, rx(), rand(-70, -56));
+    if ((variant === 0 || variant === 2) && k > 0.25) {
       var bx = rx();
       parts.push(facetColors(box(1.6, 0.2, 15, bx, -12.6, -26), '#5a5a62', '#6e6e76', function () { return rnd(); }));
       var bArch = new THREE.TorusGeometry(6.2, 0.22, 5, 12, Math.PI);
@@ -1992,32 +2076,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     ms.scale.set(14, 4, 1);
     ctx.group.add(ms);
     riverMists.push({ sprite: ms, phase: rnd() * 6.28, ti: ctx.idx });
-    for (var fl = 0; fl < Math.round(7 * k); fl++) flowerParts(parts, gH, rx(), rnd() < 0.5 ? rand(14, 58) : rand(-70, -38), Math.round(rand(4, 7)));
-    if (variant !== 2 && k > 0.5) {
+    for (var fl = 0; fl < Math.round(7 * kk); fl++) flowerParts(parts, gH, rx(), rnd() < 0.5 ? rand(14, 58) : rand(-70, -38), Math.round(rand(4, 7)));
+    if (variant !== 2 && k > 0.25) {
       var sl = addBGlow(rx(), 0, rand(-64, -44), 2.0, 0.5, '#ffb37a', ctx.group);
       skyLanterns.push({ rec: sl, x0: sl.x, phase: rnd(), ti: ctx.idx });
     }
   }
 
   function propsPlains(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
     var cols = ['#7a6a30', '#8a7a3c', '#4a6a2c', '#5a7a36', '#6e6228', '#84743a'];
-    for (var f = 0; f < Math.round(10 * k); f++) {
+    grassParts(parts, gH, ctx, x0, x1, Math.round(900 * kk), '#456f2c', '#71933f');
+    for (var f = 0; f < Math.round(10 * kk); f++) {
       var fz = rnd() < 0.65 ? rand(-66, -16) : rand(14, 66);
       fieldParts(parts, gH, rx(), fz, rand(8, 15), rand(6, 12), cols[Math.floor(rnd() * 6)], cols[Math.floor(rnd() * 6)]);
     }
-    for (var hs = 0; hs < Math.round(6 * k); hs++) {
+    for (var hs = 0; hs < Math.round(6 * kk); hs++) {
       var hx = rx(), hz = rnd() < 0.65 ? rand(-60, -16) : rand(14, 60);
       var hay = new THREE.ConeGeometry(rand(0.6, 0.9), rand(1.0, 1.4), 6);
       hay.translate(hx, gH(hx, hz) + 0.55, hz);
       parts.push(facetColors(hay, '#8a7434', '#9a8440', function () { return rnd(); }));
     }
-    for (var t = 0; t < Math.round(8 * k); t++) { _px = rx(); treeParts(parts, _px, rnd() < 0.6 ? rand(-72, -18) : rand(16, 70)); }
-    for (var sh = 0; sh < Math.round(8 * k); sh++) sheepParts(parts, gH, rx(), rnd() < 0.65 ? rand(-60, -20) : rand(16, 60));
-    if (rnd() < 0.7 && k > 0.5) houseAt(ctx, rx(), rand(20, 40), rand(0.8, 1.1), -1);
-    if (rnd() < 0.55 && k > 0.6) windmillAt(ctx, rx(), rand(-64, -30));
-    for (var fl = 0; fl < Math.round(11 * k); fl++) flowerParts(parts, gH, rx(), rnd() < 0.6 ? rand(-64, -18) : rand(14, 64), Math.round(rand(5, 9)));
+    for (var t = 0; t < Math.round(8 * kk); t++) { _px = rx(); treeParts(parts, _px, rnd() < 0.6 ? rand(-72, -18) : rand(16, 70)); }
+    for (var sh = 0; sh < Math.round(8 * kk); sh++) sheepParts(parts, gH, rx(), rnd() < 0.65 ? rand(-60, -20) : rand(16, 60));
+    // two farmsteads per tile instead of a single 70 % chance on one side
+    if (k > 0.25) houseAt(ctx, rx(), rand(20, 40), rand(0.8, 1.1), -1);
+    if (rnd() < 0.75 && k > 0.25) houseAt(ctx, rx(), rand(-62, -26), rand(0.8, 1.2), 1);
+    if (rnd() < 0.55 && k > 0.25) windmillAt(ctx, rx(), rand(-64, -30));
+    for (var fl = 0; fl < Math.round(11 * kk); fl++) flowerParts(parts, gH, rx(), rnd() < 0.6 ? rand(-64, -18) : rand(14, 64), Math.round(rand(5, 9)));
     // fence line along a field
     var fz0 = rand(15, 30), fx0 = rand(x0 + 3, x1 - 12);
     for (var fp2 = 0; fp2 < 8; fp2++) {
@@ -2028,13 +2115,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   function propsHills(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
-    for (var t = 0; t < Math.round(16 * k); t++) { _px = rx(); treeParts(parts, _px, rnd() < 0.5 ? rand(16, 68) : rand(-70, -18)); }
-    for (var r = 0; r < Math.round(8 * k); r++) { _px = rx(); rockParts(parts, _px, rnd() < 0.5 ? rand(14, 60) : rand(-66, -16), rand(0.4, 1.1)); }
-    for (var sh = 0; sh < Math.round(9 * k); sh++) sheepParts(parts, gH, rx(), rnd() < 0.65 ? rand(-56, -20) : rand(16, 56));
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
+    grassParts(parts, gH, ctx, x0, x1, Math.round(820 * kk), '#47702e', '#6f9040');
+    for (var t = 0; t < Math.round(16 * kk); t++) { _px = rx(); treeParts(parts, _px, rnd() < 0.5 ? rand(16, 68) : rand(-70, -18)); }
+    for (var r = 0; r < Math.round(8 * kk); r++) { _px = rx(); rockParts(parts, _px, rnd() < 0.5 ? rand(14, 60) : rand(-66, -16), rand(0.4, 1.1)); }
+    for (var sh = 0; sh < Math.round(9 * kk); sh++) sheepParts(parts, gH, rx(), rnd() < 0.65 ? rand(-56, -20) : rand(16, 56));
     // terraced strips on the far slope
-    for (var te = 0; te < Math.round(3 * k); te++) {
+    for (var te = 0; te < Math.round(3 * kk); te++) {
       var tz = -34 - te * 7;
       fieldParts(parts, gH, rx(), tz, rand(8, 14), 3.2, '#4a6a2c', '#5a7a36');
     }
@@ -2044,15 +2132,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var wx = wx0 + wi * 1.1;
       parts.push(facetColors(box(1.0, rand(0.5, 0.7), 0.5, wx, gH(wx, wz) + 0.3, wz), '#5c5c64', '#5e5e66', function () { return rnd(); }));
     }
-    for (var fl = 0; fl < Math.round(7 * k); fl++) flowerParts(parts, gH, rx(), rnd() < 0.6 ? rand(-58, -20) : rand(14, 56), Math.round(rand(4, 7)));
-    if (rnd() < 0.6 && k > 0.5) houseAt(ctx, rx(), rand(-52, -30), rand(0.7, 1.0), 1);
+    for (var fl = 0; fl < Math.round(7 * kk); fl++) flowerParts(parts, gH, rx(), rnd() < 0.6 ? rand(-58, -20) : rand(14, 56), Math.round(rand(4, 7)));
+    // a hamlet on the far slope instead of one 60 % cottage
+    if (k > 0.25) houseAt(ctx, rx(), rand(-52, -30), rand(0.7, 1.0), 1);
+    if (rnd() < 0.7 && k > 0.25) houseAt(ctx, rx(), rand(24, 46), rand(0.7, 1.0), -1);
   }
 
   function propsMountains(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
     // rock spires rising past the deck line, clear of the track corridor
-    for (var s = 0; s < Math.round(9 * k); s++) {
+    for (var s = 0; s < Math.round(9 * kk); s++) {
       var sx = rx(), sz = (rnd() < 0.5 ? -1 : 1) * rand(16, 46);
       _px = sx;
       var by = baseY(sz), h = rand(8, 24), rw = rand(1.6, 3.4);
@@ -2070,23 +2160,26 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         parts.push(facetColors(cap, '#dfe6f2', '#eef2fa', function () { return rnd(); }));
       }
     }
-    for (var t = 0; t < Math.round(14 * k); t++) { _px = rx(); pineParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(14, 50), rand(0.7, 1.4)); }
-    for (var r = 0; r < Math.round(10 * k); r++) { _px = rx(); rockParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(13, 55), rand(0.4, 1.4), '#4a4a54', '#5e5e68'); }
-    if (rnd() < 0.4 && k > 0.6) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(20, 30), rand(0.7, 0.9), rnd() < 0.5 ? 1 : -1, '#6a6a72', '#7a7a82');
+    for (var t = 0; t < Math.round(14 * kk); t++) { _px = rx(); pineParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(14, 50), rand(0.7, 1.4)); }
+    for (var r = 0; r < Math.round(10 * kk); r++) { _px = rx(); rockParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(13, 55), rand(0.4, 1.4), '#4a4a54', '#5e5e68'); }
+    if (rnd() < 0.55 && k > 0.25) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(20, 30), rand(0.7, 0.9), rnd() < 0.5 ? 1 : -1, '#6a6a72', '#7a7a82');
+    if (rnd() < 0.4 && k > 0.25) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(32, 52), rand(0.65, 0.85), rnd() < 0.5 ? 1 : -1, '#6a6a72', '#7a7a82');
   }
 
   function propsForest(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
-    for (var t = 0; t < Math.round(52 * k); t++) {
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
+    // understory: sparser and darker than the open meadows
+    grassParts(parts, gH, ctx, x0, x1, Math.round(520 * kk), '#2c5228', '#4a7a3c');
+    for (var t = 0; t < Math.round(52 * kk); t++) {
       var tx = rx(), tz = rnd() < 0.5 ? rand(13, 74) : rand(-76, -16);
       _px = tx;
       if (rnd() < 0.65) pineParts(parts, tx, tz, rand(0.8, 1.7));
       else treeParts(parts, tx, tz);
     }
-    for (var r = 0; r < Math.round(5 * k); r++) { _px = rx(); rockParts(parts, _px, rnd() < 0.5 ? rand(14, 60) : rand(-66, -16), rand(0.3, 0.7)); }
+    for (var r = 0; r < Math.round(5 * kk); r++) { _px = rx(); rockParts(parts, _px, rnd() < 0.5 ? rand(14, 60) : rand(-66, -16), rand(0.3, 0.7)); }
     // logging cabin + log pile
-    if (rnd() < 0.6 && k > 0.55) {
+    if (rnd() < 0.6 && k > 0.25) {
       var lx = rx(), lz = rand(18, 34);
       houseAt(ctx, lx, lz, rand(0.8, 1.0), -1, '#4a3a2c', '#5a4836');
       for (var lg = 0; lg < 4; lg++) {
@@ -2094,21 +2187,28 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         parts.push(facetColors(log, '#3a2c24', '#4a3c34', function () { return rnd(); }));
       }
     }
-    for (var fl = 0; fl < Math.round(4 * k); fl++) flowerParts(parts, gH, rx(), rnd() < 0.5 ? rand(14, 60) : rand(-64, -18), Math.round(rand(3, 6)));
-    for (var st = 0; st < Math.round(3 * k); st++) {
+    // a second homestead on the far side of the strip
+    if (rnd() < 0.55 && k > 0.25) houseAt(ctx, rx(), rand(-62, -30), rand(0.75, 1.0), 1, '#4a3a2c', '#5a4836');
+    for (var sh = 0; sh < Math.round(5 * kk); sh++) sheepParts(parts, gH, rx(), rnd() < 0.5 ? rand(20, 62) : rand(-64, -24));
+    for (var fl = 0; fl < Math.round(4 * kk); fl++) flowerParts(parts, gH, rx(), rnd() < 0.5 ? rand(14, 60) : rand(-64, -18), Math.round(rand(3, 6)));
+    for (var st = 0; st < Math.round(3 * kk); st++) {
       var sx = rx(), sz = rand(14, 60);
       parts.push(facetColors(cylY(0.25, 0.32, 0.3, sx, gH(sx, sz) + 0.15, sz, 6), '#3a2c24', '#4a3c34', function () { return rnd(); }));
     }
   }
 
   function propsLake(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
-    for (var t = 0; t < Math.round(12 * k); t++) { _px = rx(); treeParts(parts, _px, rand(16, 70)); }
-    for (var rd2 = 0; rd2 < Math.round(20 * k); rd2++) reedParts(parts, gH, rx(), -17 + rand(-1.5, 1.5));
-    if (rnd() < 0.7 && k > 0.5) houseAt(ctx, rx(), rand(20, 36), rand(0.8, 1.1), -1);
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
+    grassParts(parts, gH, ctx, x0, x1, Math.round(700 * kk), '#3f6a30', '#679044');
+    for (var t = 0; t < Math.round(12 * kk); t++) { _px = rx(); treeParts(parts, _px, rand(16, 70)); }
+    for (var rd2 = 0; rd2 < Math.round(20 * kk); rd2++) reedParts(parts, gH, rx(), -17 + rand(-1.5, 1.5));
+    // lakeside cottages on both shores plus a small flock
+    if (k > 0.25) houseAt(ctx, rx(), rand(20, 36), rand(0.8, 1.1), -1);
+    if (rnd() < 0.65 && k > 0.25) houseAt(ctx, rx(), rand(42, 64), rand(0.8, 1.1), -1);
+    for (var sh = 0; sh < Math.round(5 * kk); sh++) sheepParts(parts, gH, rx(), rand(18, 66));
     // pier out over the water + moored boat
-    if (rnd() < 0.75 && k > 0.55) {
+    if (rnd() < 0.75 && k > 0.25) {
       var bx = rx();
       parts.push(facetColors(box(2.2, 0.18, 12, bx, -13.1, -24), '#3a2c24', '#4a3c34', function () { return rnd(); }));
       [[bx - 0.9, -19], [bx + 0.9, -19], [bx - 0.9, -29], [bx + 0.9, -29]].forEach(function (p) {
@@ -2118,8 +2218,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var rs = addBGlow(bx, -13.5, -30, 1, 0.12, '#ffb37a', ctx.group, 1.4, 7);
       reflStreaks.push({ rec: rs, phase: rnd() * 6.28, ti: ctx.idx });
     }
-    for (var r = 0; r < Math.round(4 * k); r++) { _px = rx(); rockParts(parts, _px, rand(14, 50), rand(0.3, 0.7)); }
-    for (var fl = 0; fl < Math.round(6 * k); fl++) flowerParts(parts, gH, rx(), rand(14, 62), Math.round(rand(4, 8)));
+    for (var r = 0; r < Math.round(4 * kk); r++) { _px = rx(); rockParts(parts, _px, rand(14, 50), rand(0.3, 0.7)); }
+    for (var fl = 0; fl < Math.round(6 * kk); fl++) flowerParts(parts, gH, rx(), rand(14, 62), Math.round(rand(4, 8)));
     var ms = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: '#9aa4b0', transparent: true, opacity: 0.1, depthWrite: false, fog: true }));
     ms.position.set(rx(), -13.2, -40 + rand(-8, 8));
     ms.scale.set(18, 4, 1);
@@ -2129,10 +2229,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   var foamMat = bendify(new THREE.MeshBasicMaterial({ color: '#cfd8e8', transparent: true, opacity: 0.25, fog: true }));
   function propsBeach(ctx, x0, x1) {
-    var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
     // beach grass tufts on the sand bar
-    for (var g = 0; g < Math.round(20 * k); g++) {
+    for (var g = 0; g < Math.round(26 * kk); g++) {
       var gx = rx(), gz = rand(-40, 60);
       for (var b = 0; b < 3; b++) {
         var blade = new THREE.ConeGeometry(0.04, rand(0.5, 0.9), 3);
@@ -2141,13 +2241,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
     }
     // driftwood
-    for (var d = 0; d < Math.round(3 * k); d++) {
+    for (var d = 0; d < Math.round(4 * kk); d++) {
       var dx = rx(), dz = rand(-40, 40);
       var dw = cylX(0.12, rand(1.2, 2.4), dx, gH(dx, dz) + 0.12, dz, 5);
       parts.push(facetColors(dw, '#3a3230', '#4a423c', function () { return rnd(); }));
     }
     // beach huts
-    for (var h = 0; h < Math.round(2 * k); h++) {
+    for (var h = 0; h < Math.round(3 * kk); h++) {
       var hx = rx(), hz = rand(-30, 50); _px = hx;
       var hy = baseY(hz);
       parts.push(facetColors(box(1.6, 1.5, 1.6, hx, hy + 0.75, hz), '#6a5a48', '#7a6a56', function () { return rnd(); }));
@@ -2161,7 +2261,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       tileGlows.push({ rec: hg, phase: rnd() * 6.28, ti: ctx.idx });
     }
     // lighthouse with a sweeping beam
-    if (rnd() < 0.4 && k > 0.6) {
+    if (rnd() < 0.5 && k > 0.25) {
       var lx = rx(), lz = rand(-36, 30); _px = lx;
       var ly = baseY(lz);
       for (var band = 0; band < 5; band++) {
@@ -2194,14 +2294,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       foams.push({ mesh: fm, phase: rnd() * 6.28, ti: ctx.idx, z: fz });
     });
     // a couple of rocks in the surf
-    for (var r = 0; r < Math.round(3 * k); r++) { _px = rx(); rockParts(parts, _px, rand(-52, -40), rand(0.4, 1.0), '#4a4a52', '#5e5e66'); }
+    for (var r = 0; r < Math.round(4 * kk); r++) { _px = rx(); rockParts(parts, _px, rand(-52, -40), rand(0.4, 1.0), '#4a4a52', '#5e5e66'); }
   }
 
   function propsOcean(ctx, x0, x1) {
     var k = (x1 - x0) / 48, parts = ctx.parts, gH = ctx.gH;
-    function rx() { return rand(x0 + 2, x1 - 2); }
+    function rx() { return rand(x0 - 6, x1 + 6); }
     // rocky islet with a lone wind-bent pine
-    if (rnd() < 0.55 && k > 0.5) {
+    if (rnd() < 0.55 && k > 0.25) {
       var ix = rx(), iz = (rnd() < 0.5 ? -1 : 1) * rand(24, 60);
       var isle = new THREE.IcosahedronGeometry(rand(2.5, 4.5), 0);
       isle.scale(1.4, 0.5, 1);
@@ -2211,7 +2311,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       pineParts(parts, ix + rand(-1, 1), iz, rand(0.8, 1.2));
     }
     // channel buoy with a red lamp, bobbing
-    if (rnd() < 0.7 && k > 0.4) {
+    if (rnd() < 0.7 && k > 0.25) {
       var buoy = new THREE.Group();
       buoy.position.set(rx(), -13.6, (rnd() < 0.5 ? -1 : 1) * rand(16, 40));
       var bh = [];
@@ -2227,7 +2327,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       boats.push({ group: buoy, phase: rnd() * 6.28, baseY: -13.82, amp: 0.67, ti: ctx.idx });
     }
     // distant ship silhouette on the horizon
-    if (rnd() < 0.4 && k > 0.6) {
+    if (rnd() < 0.4 && k > 0.25) {
       var ship = new THREE.Group();
       ship.position.set(rx(), -13.4, (rnd() < 0.5 ? -1 : 1) * rand(66, 82));
       var sh = [];
@@ -2252,12 +2352,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var cc = new THREE.Color();
     var ballA = new THREE.Color('#4a4a50'), ballB = new THREE.Color('#56565e');
     function sec(x) {
-      var p = paramsAt(w + x), toes = [];
+      var toes = [];
       for (var sg = -1; sg <= 1; sg += 2) {
-        var tn = profileH(p, x, sg * 10);
+        // the toes must sit on the LAID ground: groundHeightAt applies the biome
+        // blend, the water clamp and corridorH, exactly like the ground mesh does.
+        // Sampling raw profileH here left the ballast slope floating above or
+        // buried under a corridor-flattened field, i.e. a hard step at the seam.
+        var tn = groundHeightAt(w + x, sg * 10);
         var fill = Math.max(0, y0 - 0.4 - tn);
         var ws = fill > 0.05 ? Math.min(18, 3.5 + fill * 1.25) : 3.5;
-        var t = profileH(p, x, sg * ws);
+        var t = groundHeightAt(w + x, sg * ws);
         if (fill <= 0.05) t = Math.min(t, y0 - 0.45);
         toes.push([sg * ws, t - 0.35]);
       }
@@ -2307,28 +2411,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       f: 0
     };
     var gH = function (x, z) {
-      var h = profileH(paramsAt(w + x), x, z);
-      if (inWater(regionAt(w + x).biome, z)) h = Math.min(h, waterLevel(w + x) - 0.6);
-      return corridorH(h, w + x, z);
+      var wx = w + x;
+      var h = profileH(paramsAt(wx), wx, z);
+      var wf = waterFactor(wx, z);
+      if (wf > 0) h = lerp(h, Math.min(h, waterLevel(wx) - 0.6), wf);
+      return corridorH(h, wx, z);
     };
     _tileGH = gH;
     var ctx = { idx: idx, w: w, group: group, parts: parts, winParts: winParts, gH: gH };
 
-    // ground mesh, per-vertex biome blend
-    var gg = new THREE.PlaneGeometry(TILE, 420, 12, 48);
+    // ground mesh, per-vertex biome blend. 24 x 84 segments over 48 x 420 m is a
+    // 2 m x 5 m grid: fine enough for the shortest wavelength in profileH, so the
+    // height field stops aliasing into faceted plates.
+    var gg = new THREE.PlaneGeometry(TILE, 420, 24, 84);
     gg.rotateX(-Math.PI / 2);
     var pos = gg.attributes.position;
     var colors = new Float32Array(pos.count * 3);
     var cc = new THREE.Color();
     for (var i = 0; i < pos.count; i++) {
       var x = pos.getX(i), z = pos.getZ(i) - 5;
-      var p = paramsAt(w + x);
-      var y = profileH(p, x, z);
-      if (inWater(regionAt(w + x).biome, z)) y = Math.min(y, waterLevel(w + x) - 0.6);
-      y = corridorH(y, w + x, z);
+      var wx = w + x; // world x: neighbours hash the shared seam column identically
+      var p = paramsAt(wx);
+      var y = profileH(p, wx, z);
+      var wf = waterFactor(wx, z);
+      if (wf > 0) y = lerp(y, Math.min(y, waterLevel(wx) - 0.6), wf);
+      y = corridorH(y, wx, z);
       pos.setY(i, y);
       pos.setZ(i, z);
-      cc.copy(p.cA).lerp(p.cB, clamp((y + 14.6) * 0.8, 0, 1) * 0.5 + rnd() * 0.4);
+      // deterministic low-amplitude tint instead of rnd() * 0.4 speckle
+      cc.copy(p.cA).lerp(p.cB, clamp((y + 14.6) * 0.8, 0, 1) * 0.5 + vhash(wx * 0.5, z * 0.5) * 0.13);
       colors[i * 3] = cc.r; colors[i * 3 + 1] = cc.g; colors[i * 3 + 2] = cc.b;
     }
     gg.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -2348,7 +2459,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       for (var ai = 0; ai < ap.count; ai++) {
         var ax = ap.getX(ai), az = ap.getZ(ai) + (side[0] + side[1]) / 2;
         var ap2 = paramsAt(w + ax);
-        var ah = profileH(ap2, ax, az);
+        var ah = profileH(ap2, w + ax, az);
         ap.setY(ai, ah);
         acc.copy(ap2.cA).lerp(ap2.cB, clamp((ah + 14.6) * 0.8, 0, 1) * 0.5);
         acol[ai * 3] = acc.r; acol[ai * 3 + 1] = acc.g; acol[ai * 3 + 2] = acc.b;
@@ -2504,19 +2615,30 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   // mountain ridges (parallax)
   var ridges = [];
   var ridgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true });
+  // Background skylines are strips that wrap at 1700 m, so the silhouette has to be
+  // periodic in i/segs: every harmonic is a whole multiple of 2*PI*i/segs, which makes
+  // tops[0] === tops[segs]. The old per-vertex rnd() broke both the wrap (the skyline
+  // jumped on every recycle) and the shape (12.5 m of pure noise read as torn paper).
+  function ridgeTops(segs, h, phase, f) {
+    var tops = [];
+    for (var i = 0; i < segs; i++) {
+      var u = i / segs * Math.PI * 2;
+      var n = 0.5 + 0.34 * Math.sin(u * 3 + phase) * Math.cos(u * 2 + phase * 1.7)
+        + 0.10 * Math.sin(u * 7 + phase * 2.1) + 0.06 * Math.sin(u * 11 + phase * 0.6);
+      tops.push(-16 + h * f * (0.3 + 0.7 * clamp(n, 0, 1)));
+    }
+    // the strip wraps, so the closing vertex must be bit-identical to the first one
+    tops.push(tops[0]);
+    return tops;
+  }
   function makeRidge(z, h, color, speed, phase) {
     var len = 1700, segs = 136;
     var positions = [], colors = [];
     var cTop = new THREE.Color(color);
     var cBot = new THREE.Color('#1a2230');
     var c = new THREE.Color();
-    var tops = [];
+    var tops = ridgeTops(segs, h, phase, 1);
     for (var i = 0; i <= segs; i++) {
-      var n = 0.5 + 0.5 * Math.sin(i * 0.55 + phase) * Math.cos(i * 0.23 + phase * 1.7);
-      n = n * 0.7 + rnd() * 0.3;
-      tops.push(-16 + h * (0.3 + 0.7 * n));
-    }
-    for (i = 0; i <= segs; i++) {
       var x = i * (len / segs) - len / 2;
       positions.push(x, tops[i], z, x, -20, z);
       c.copy(cTop);
@@ -2535,7 +2657,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.setIndex(indices);
     var mesh = new THREE.Mesh(g, ridgeMat);
     scene.add(mesh);
-    ridges.push({ mesh: mesh, speed: speed, offset: 0, tops: tops, from: tops.slice(), to: tops.slice(), blend: 1, h: h, phase: phase });
+    ridges.push({ mesh: mesh, speed: speed, offset: 0, segs: segs, tops: tops, from: tops.slice(), to: tops.slice(), blend: 1, h: h, phase: phase });
   }
   makeRidge(-150, 30, '#42546c', 0.05, 1.3);
   makeRidge(-215, 46, '#38485e', 0.025, 4.1);
@@ -2549,13 +2671,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var i = 0; i < ridges.length; i++) {
       var rd = ridges[i];
       rd.from = rd.tops.slice();
-      rd.to = [];
-      var ph = rd.phase + rnd() * 6.28;
-      for (var j = 0; j <= 64; j++) {
-        var n = 0.5 + 0.5 * Math.sin(j * 0.55 + ph) * Math.cos(j * 0.23 + ph * 1.7);
-        n = n * 0.7 + rnd() * 0.3;
-        rd.to.push(-16 + rd.h * f * (0.3 + 0.7 * n));
-      }
+      // was a j <= 64 loop against a 136-segment strip: the far half of every
+      // skyline kept its original valley shape and rd.tops got truncated
+      rd.to = ridgeTops(rd.segs, rd.h, rd.phase + rnd() * 6.28, f);
       rd.blend = 0;
     }
     var t = RIDGE_TINTS[biome];
@@ -2568,7 +2686,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       rd.blend = Math.min(1, rd.blend + dt / 6);
       var k = rd.blend * rd.blend * (3 - 2 * rd.blend);
       var pos = rd.mesh.geometry.attributes.position;
-      for (var j = 0; j <= 64; j++) {
+      var jm = Math.min(rd.tops.length, rd.from.length, rd.to.length) - 1;
+      for (var j = 0; j <= jm; j++) {
         rd.tops[j] = lerp(rd.from[j], rd.to[j], k);
         pos.setY(j * 2, rd.tops[j]);
       }
@@ -2585,7 +2704,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var rd0 = ridges[rdi];
       rd0.tops = rd0.to.slice(); rd0.blend = 1;
       var rp0 = rd0.mesh.geometry.attributes.position;
-      for (var rj = 0; rj <= 64; rj++) rp0.setY(rj * 2, rd0.tops[rj]);
+      for (var rj = 0, rjm = rd0.tops.length - 1; rj <= rjm; rj++) rp0.setY(rj * 2, rd0.tops[rj]);
       rp0.needsUpdate = true;
     }
     var rt0 = RIDGE_TINTS[currentBiome];
@@ -2778,11 +2897,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   // ---- tender ----
   var tender = new THREE.Group();
-  tender.position.x = 13.5;
+  tender.position.x = 13.2;
   trainGroup.add(tender);
   (function () {
     var parts = [];
     parts.push(facetColors(box(6.4, 2.2, 3.0, 0, 2.2, 0), plumA, plumB, function () { return rnd(); }));
+    // draw gear closes the old 0.05 m loco/tender overlap and the gap to car 1
+    parts.push(facetColors(box(0.72, 0.3, 0.34, 3.48, 1.12, 0), '#24202a', '#302b36', function () { return rnd(); }));
+    parts.push(facetColors(box(0.78, 0.3, 0.34, -3.48, 1.12, 0), '#24202a', '#302b36', function () { return rnd(); }));
     parts.push(facetColors(box(6.6, 0.3, 3.1, 0, 1.15, 0), '#241a2e', '#322640', function () { return rnd(); }));
     parts.push(facetColors(box(6.4, 0.1, 3.04, 0, 3.32, 0), brassA, brassB, function () { return rnd(); }));
     var coal = new THREE.IcosahedronGeometry(1, 1);
@@ -2906,6 +3028,23 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     ewB.translate(-6.18, 0, 0);
     add(ewB, th.wallA, th.wallB);
 
+    // Flexible gangway: the 13.6 m car pitch leaves a full metre between the
+    // 12.6 m bodies. A ribbed diaphragm and arched roof bellows close that gap
+    // instead of showing two bare end walls (and stop the joints flashing open
+    // when adjacent cars sway).
+    if (idx > 0) {
+      add(box(1.04, 2.34, 1.62, -6.8, 2.62, 0), '#17131d', '#25202b');
+      add(box(0.86, 0.28, 0.34, -6.78, 1.12, 0), '#24202a', '#302b36');
+      for (var gr = 0; gr < 6; gr++) {
+        add(box(0.045, 2.3, 1.66, -7.22 + gr * 0.168, 2.62, 0), '#2a2430', '#36303d');
+      }
+      var gangRoof = new THREE.CylinderGeometry(1.53, 1.53, 1.04, 18, 1, true, 0, Math.PI);
+      gangRoof.rotateZ(Math.PI / 2);
+      gangRoof.scale(1, 0.42, 1);
+      gangRoof.translate(-6.8, 3.8, 0);
+      add(gangRoof, '#17131d', '#25202b');
+    }
+
     // rug with brass edging
     addI(box(10.4, 0.04, 2.3, 0, 1.5, 0), th.rugA, th.rugB);
     addI(box(10.4, 0.03, 0.07, 0, 1.52, 1.13), brassA, brassB);
@@ -2924,6 +3063,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(box(11.2, 0.02, 0.3, 0, 3.31, rz * 1.1), '#c9b48e', '#d6c4a2');
       for (var rk = -5; rk <= 5; rk += 2.5) addI(box(0.05, 0.34, 0.05, rk, 3.52, rz * 1.3), brassA, brassB);
     });
+    // a couple of period trunks and hatboxes on the racks; each car carries a
+    // different-shaped piece so the racks do not read as a repeated strip
+    if (idx === 0 || idx === 3) {
+      addI(box(0.62, 0.2, 0.36, -3.9, 3.48, 1.14), '#6b4a3a', '#7d5a46');
+      addI(box(0.64, 0.035, 0.38, -3.9, 3.58, 1.14), brassA, brassB);
+    } else if (idx === 1) {
+      addI(cylY(0.2, 0.22, 0.26, 3.9, 3.51, -1.13, 10), '#8a6a52', '#9c7c62');
+      addI(cylY(0.215, 0.215, 0.035, 3.9, 3.56, -1.13, 10), brassA, brassB);
+    } else if (idx === 2) {
+      addI(box(0.78, 0.24, 0.34, -3.6, 3.5, -1.13), '#3a4a5a', '#4a5a6a');
+      addI(box(0.8, 0.035, 0.36, -3.6, 3.62, -1.13), brassA, brassB);
+    } else {
+      addI(box(0.48, 0.22, 0.34, 3.9, 3.49, 1.13), '#7a5a3a', '#8a6a4a');
+      addI(box(0.5, 0.035, 0.36, 3.9, 3.6, 1.13), '#5a4a36', '#6a5a48');
+    }
     // framed panels on both end walls
     [-6.16, 6.16].forEach(function (ex) {
       addI(box(0.07, 1.05, 1.45, ex, 2.8, 0), brassA, brassB);
@@ -3019,6 +3173,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.add(tlShade);
     addI(cylY(0.075, 0.075, 0.014, 0.72, 2.055, -0.74, 10), '#e8e2d6', '#f4efe6');
     addI(cylY(0.038, 0.042, 0.07, 0.72, 2.095, -0.74, 10), '#f6f0e4', '#fffaf0');
+    // a closed novel and a pocket watch left on the side table
+    addI(box(0.28, 0.035, 0.19, 0.5, 2.095, -0.47), '#6a2f3f', '#7a3f4f');
+    addI(box(0.26, 0.028, 0.17, 0.51, 2.125, -0.47), '#d0b070', '#e0c080');
+    addI(cylY(0.052, 0.052, 0.018, 0.77, 2.085, -0.5, 12), brassA, brassB);
+    addI(box(0.012, 0.012, 0.07, 0.77, 2.098, -0.5), '#3a2c24', '#4a3c34');
     }
 
     // ---- themed seating / fittings ----
@@ -3102,6 +3261,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addI(box(0.54, 0.07, 0.44, ch2[0], 1.88, ch2[1]), th.seatB, th.seatA);
         addI(box(0.6, 0.4, 0.08, ch2[0], 1.98, ch2[1] + (ch2[1] < -0.5 ? -0.21 : 0.21)), th.seatA, th.seatB);
       });
+      // folded napkin and a small printed menu at the table for two
+      addI(box(0.2, 0.018, 0.13, 0.28, 2.083, -0.42), '#f2ead8', '#fff5e2');
+      addI(box(0.2, 0.15, 0.025, 0.82, 2.15, -0.2), '#3a2a24', '#4d372f');
+      addI(box(0.16, 0.018, 0.012, 0.82, 2.17, -0.184), '#d8c8a0', '#e8d8b0');
     } else if (idx === 2) {
       // sleeper: two curtained berths, a writing desk and a bookshelf
       [-3.5, 4.9].forEach(function (bx2) {
@@ -3126,6 +3289,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addI(box(0.13, 0.4, 0.2, -2.2 + bk * 0.19, 2.04, 1.08), bk % 2 ? '#7a3a3a' : '#2f4a5a', bk % 2 ? '#8a4a4a' : '#3d5a6a');
       }
       addI(box(1.7, 0.05, 0.05, -1.5, 2.7, 1.1), brassA, brassB);
+      // reading lamp, timetable and slippers beside the writing desk
+      addI(cylY(0.09, 0.11, 0.04, -2.0, 2.14, 1.2, 10), brassA, brassB);
+      addI(cylY(0.018, 0.022, 0.3, -2.0, 2.3, 1.2, 8), brassA, brassB);
+      addI(cylY(0.1, 0.15, 0.14, -2.0, 2.48, 1.2, 10), '#ffdcae', '#fff0d0');
+      addI(box(0.34, 0.012, 0.24, -1.25, 2.125, 1.2), '#e6ddc8', '#f2ecda');
+      addI(box(0.3, 0.035, 0.2, -1.25, 2.15, 1.2), '#2f4a5a', '#3d5a6a');
+      [-1.72, -1.48].forEach(function (sx, si) {
+        addI(box(0.16, 0.05, 0.3, sx, 1.57, 0.82 + si * 0.04), '#6a4a5a', '#7a5a6a');
+        addI(box(0.16, 0.06, 0.14, sx, 1.61, 0.7 + si * 0.04), '#7a5a6a', '#8a6a7a');
+      });
       // small ottoman tucked against the far wall
       addI(box(1.6, 0.38, 0.46, 0.9, 1.68, -1.22), th.seatA, th.seatB);
       addI(box(1.5, 0.09, 0.4, 0.9, 1.92, -1.22), th.seatB, th.seatA);
@@ -3185,6 +3358,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(cylY(0.34, 0.34, 0.05, 3.4, 2.19, -0.5, 14), th.wood, th.woodB);
       addI(cylY(0.16, 0.16, 0.06, 2.85, 1.98, -0.15, 12), th.seatA, th.seatB);
       addI(cylY(0.05, 0.06, 0.42, 2.85, 1.72, -0.15, 8), '#8a8a94', '#9a9aa4');
+      // cocktail, a small bottle and a dish of bar snacks on the round table
+      addI(cylY(0.012, 0.014, 0.1, 3.28, 2.265, -0.5, 8), '#cfdde6', '#e2eef4');
+      addI(cylY(0.07, 0.045, 0.14, 3.28, 2.36, -0.5, 10), '#cfdde6', '#e2eef4');
+      addI(cylY(0.035, 0.045, 0.2, 3.52, 2.315, -0.55, 8), '#7a3a2a', '#8a4a36');
+      addI(cylY(0.016, 0.016, 0.08, 3.52, 2.455, -0.55, 6), '#7a3a2a', '#8a4a36');
+      addI(cylY(0.11, 0.08, 0.04, 3.42, 2.225, -0.36, 10), brassA, brassB);
+      [-0.04, 0, 0.04].forEach(function (nx) {
+        addI(new THREE.IcosahedronGeometry(0.028, 0).translate(3.42 + nx, 2.26, -0.36), '#b98a4a', '#c99a5a');
+      });
       addI(box(0.03, 0.34, 0.03, -1.3, 3.52, -0.9), brassA, brassB);
       var barPend = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.11, 0.1, 10, 1, true),
         new THREE.MeshBasicMaterial({ color: '#ffd6a8', side: THREE.DoubleSide }));
@@ -3218,8 +3400,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       // lacquer low table with a tea set
       addI(box(1.5, 0.09, 0.94, 0.3, 1.8, -0.35), '#4a3428', '#5a4234');
       addI(box(1.32, 0.05, 0.76, 0.3, 1.86, -0.35), '#6a4a38', '#7a5a46');
-      addI(cylY(0.17, 0.17, 0.02, 0.02, 1.9, -0.35, 12), '#c8b48a', '#d8c6a0');
-      addI(cylY(0.075, 0.075, 0.1, 0.02, 1.96, -0.35, 10), '#7a8a5a', '#8a9a6a');
+      addI(box(0.46, 0.025, 0.34, -0.16, 1.9, -0.35), '#8a6a3f', '#a9803f');
+      addI(cylY(0.17, 0.17, 0.02, 0.02, 1.92, -0.35, 12), '#c8b48a', '#d8c6a0');
+      addI(cylY(0.075, 0.075, 0.1, 0.02, 1.98, -0.35, 10), '#7a8a5a', '#8a9a6a');
+      // teapot handle and spout, extra cup, and a thin incense stick
+      addI(new THREE.TorusGeometry(0.065, 0.012, 5, 10).rotateY(Math.PI / 2).translate(0.105, 1.99, -0.35), '#7a8a5a', '#8a9a6a');
+      var spout = new THREE.ConeGeometry(0.028, 0.12, 7);
+      spout.rotateZ(-Math.PI / 2); spout.translate(-0.085, 1.99, -0.35);
+      addI(spout, '#7a8a5a', '#8a9a6a');
+      addI(cylY(0.045, 0.05, 0.05, 0.54, 1.94, -0.08, 8), '#e8e2d6', '#f4efe6');
+      addI(cylY(0.008, 0.008, 0.28, 0.83, 1.98, -0.42, 6), '#5a4a36', '#6a5a48');
+      addI(cylY(0.055, 0.065, 0.035, 0.83, 1.9, -0.42, 8), brassA, brassB);
       addI(cylY(0.045, 0.05, 0.05, 0.52, 1.94, -0.44, 8), '#e8e2d6', '#f4efe6');
       addI(cylY(0.045, 0.05, 0.05, 0.52, 1.94, -0.26, 8), '#e8e2d6', '#f4efe6');
       [[-0.42, -0.35], [1.02, -0.35], [0.3, 0.22], [0.3, -0.92]].forEach(function (cu3) {
@@ -4293,7 +4484,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   addCap(loco, 6.4, 0.09, 1.1, 1.6, 3.52, 0);
   addCap(loco, 3.3, 0.09, 3.3, -3.4, 4.44, 0);
   addCap(tender, 6.2, 0.09, 2.8, 0, 3.88, 0);
-  for (var cpi = 0; cpi < cars.length; cpi++) addCap(cars[cpi], 12.3, 0.09, 2.0, 0, 4.44, 0);
+  for (var cpi = 0; cpi < cars.length; cpi++) addCap(cars[cpi], 12.7, 0.09, 2.0, 0, 4.44, 0);
 
   // rain puddles on the deck (sky-tinted sheen + drifting ripple texture)
   var rippleTex = (function () {
@@ -5217,8 +5408,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     loco.rotation.z = Math.sin(t * 3.7 + 0.6) * 0.004 * sway;
     tender.position.y = Math.sin(t * 4.6 + 1.2) * 0.03 * sway;
     for (var c = 0; c < cars.length; c++) {
-      cars[c].position.y = Math.sin(t * 4.2 + c * 1.7) * 0.035 * sway;
-      cars[c].rotation.z = Math.sin(t * 3.1 + c * 2.3) * 0.005 * sway;
+      // phase by position along the train, not by car index: adjacent bodies
+      // rise and roll together instead of counter-moving at the gangways
+      cars[c].position.y = Math.sin(t * 4.2 - CAR_X[c] * 0.25) * 0.02 * sway;
+      cars[c].rotation.z = Math.sin(t * 3.1 - CAR_X[c] * 0.18) * 0.003 * sway;
     }
 
     // smoke (thins out while the train is stopped)
