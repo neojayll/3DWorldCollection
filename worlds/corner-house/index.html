@@ -4116,6 +4116,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   var POOL = window.innerWidth >= 1800 ? 18 : (window.innerWidth >= 1200 ? 16 : (window.innerWidth >= 800 ? 10 : 9));
   var lots = [];
+  var buildQueue = [];
+  var lastBuildStep = 0;
   var streetSeed = '';
   var planner = null;
   var rideX = -6;
@@ -4410,107 +4412,203 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
   }
 
-  function addCarParts(list, r, kind, forceColor) {
+  /* ---- 车辆车窗：深色 / 浅色 / 透明玻璃 / 开窗，随机分配 ---- */
+  var WIN_MATS = {
+    dark: new THREE.MeshStandardMaterial({ color: 0x18242a, roughness: 0.3, metalness: 0.32 }),
+    light: new THREE.MeshStandardMaterial({ color: 0x9db2b8, roughness: 0.22, metalness: 0.28 }),
+    clear: new THREE.MeshStandardMaterial({
+      color: 0xc6e0e6, transparent: true, opacity: 0.22,
+      roughness: 0.08, metalness: 0.08, depthWrite: false
+    })
+  };
+  function pickWindowStyle(r) {
+    var v = r();
+    if (v < 0.38) return 'clear';
+    if (v < 0.63) return 'dark';
+    if (v < 0.82) return 'light';
+    return 'open';
+  }
+  /* 厢车/货车驾驶室是实心车厢，透明窗会露出车身内壁，保持深/浅色玻璃 */
+  function carWindowStyle(r, kind) {
+    var style = pickWindowStyle(r);
+    if ((kind === 'van' || kind === 'truck') && (style === 'clear' || style === 'open')) {
+      style = r.chance(0.5) ? 'dark' : 'light';
+    }
+    return style;
+  }
+  function vehicleWindowMesh(list, style, track) {
+    if (!list.length || style === 'open') return null;
+    var geo = mergeLife(list);
+    if (track) A.geos.push(geo);
+    return new THREE.Mesh(geo, WIN_MATS[style]);
+  }
+  function addSeatedPerson(list, r, x, y, z) {
+    lifePart(list, LIFE_GEO.box, r.pick(SHIRT_TONES), 0.34, 0.34, 0.24, x, y, z);
+    lifePart(list, LIFE_GEO.ico, r.pick(SKIN_TONES), 0.105, 0.115, 0.105, x, y + 0.27, z);
+    lifePart(list, LIFE_GEO.box, r.pick(HAIR_TONES), 0.125, 0.055, 0.115, x, y + 0.35, z - 0.01);
+  }
+  function addCarInterior(list, r) {
+    lifePart(list, LIFE_GEO.box, 0x24272a, 1.98, 0.05, 1.5, -0.08, 1.02, 0);
+    lifePart(list, LIFE_GEO.box, 0x2c2f31, 0.2, 0.26, 1.42, 0.82, 1.1, 0);
+    lifePart(list, LIFE_GEO.box, 0x23262a, 0.22, 0.1, 1.5, 0.94, 1.2, 0);
+    [-0.55, 0.25].forEach(function (sx) {
+      [0.44, -0.44].forEach(function (sz) {
+        lifePart(list, LIFE_GEO.box, 0x35302d, 0.1, 0.32, 0.42, sx - 0.22, 1.16, sz);
+        lifePart(list, LIFE_GEO.box, 0x3d3733, 0.44, 0.09, 0.4, sx, 1.06, sz);
+      });
+    });
+    lifePart(list, LIFE_GEO.torus, 0x1e2022, 0.1, 0.1, 0.1, 0.7, 1.15, 0.36, 0, Math.PI / 2, 0);
+    addSeatedPerson(list, r, 0.3, 1.14, 0.36);
+    if (r.chance(0.66)) addSeatedPerson(list, r, 0.3, 1.14, -0.36);
+    if (r.chance(0.5)) addSeatedPerson(list, r, -0.52, 1.14, 0.36);
+    if (r.chance(0.4)) addSeatedPerson(list, r, -0.52, 1.14, -0.36);
+  }
+  function addBusInterior(list, r) {
+    var seatCol = r.pick([0x5d4b45, 0x46565a, 0x6a5a4a, 0x4d5359]);
+    lifePart(list, LIFE_GEO.box, 0x2b2e30, 8.8, 0.06, 2.12, 0, 1.1, 0);
+    lifePart(list, LIFE_GEO.box, 0xc9c4b6, 8.8, 0.04, 2.12, 0, 2.55, 0);
+    lifePart(list, LIFE_GEO.box, 0x26292b, 0.34, 0.5, 2.0, 4.16, 1.62, 0);
+    lifePart(list, LIFE_GEO.torus, 0x1e2022, 0.17, 0.17, 0.17, 3.84, 1.74, 0.5, 0, Math.PI / 2, 0);
+    for (var row = 0; row < 5; row++) {
+      var sx = -3.2 + row * 1.36;
+      [0.62, -0.62].forEach(function (sz) {
+        lifePart(list, LIFE_GEO.box, seatCol, 0.52, 0.14, 0.5, sx, 1.42, sz);
+        lifePart(list, LIFE_GEO.box, seatCol, 0.13, 0.46, 0.5, sx - 0.22, 1.63, sz);
+      });
+    }
+    [-2.4, 0, 2.4].forEach(function (px) {
+      [0.9, -0.9].forEach(function (pz) {
+        lifePart(list, LIFE_GEO.cyl, 0xb8b2a4, 0.022, 1.4, 0.022, px, 1.82, pz);
+      });
+    });
+    [0.9, -0.9].forEach(function (pz) {
+      lifePart(list, LIFE_GEO.cyl, 0xb8b2a4, 0.02, 8.4, 0.02, 0, 2.35, pz, 0, 0, Math.PI / 2);
+    });
+    addSeatedPerson(list, r, 3.55, 1.78, 0.5);
+    var n = 3 + (r() * 3 | 0);
+    for (var i = 0; i < n; i++) {
+      var row2 = 1 + (r() * 5 | 0);
+      addSeatedPerson(list, r, -3.2 + row2 * 1.36, 1.78, r.chance(0.5) ? 0.62 : -0.62);
+    }
+    if (r.chance(0.6)) addSeatedPerson(list, r, -1.6, 1.86, 0);
+    if (r.chance(0.4)) addSeatedPerson(list, r, 1.1, 1.86, 0);
+  }
+
+  function addCarParts(body, glass, r, kind, forceColor, interior) {
     var van = kind === 'van';
     var truck = kind === 'truck';
     var taxi = kind === 'taxi';
     var bodyCol = forceColor || r.pick([0x8d4a44, 0x3f5a6c, 0xc9c2b0, 0x525b56, 0x7a6a4c, 0x5a3f4c]);
     if (taxi) bodyCol = 0xc9a53e;
-    var glass = 0x27333a;
+    var glassCol = 0x27333a;
     var dark = 0x222428;
     var bw = truck ? 2.05 : (van ? 1.98 : 1.78);
     var bl = truck ? 5.0 : (van ? 4.6 : 4.2);
     var bh = truck ? 0.7 : (van ? 0.88 : 0.62);
     var by = 0.56;
-    lifePart(list, LIFE_GEO.box, dark, bl * 0.96, 0.16, bw * 0.94, 0, 0.34, 0);
-    lifePart(list, LIFE_GEO.box, bodyCol, bl, bh, bw, 0, by + bh / 2, 0);
+    lifePart(body, LIFE_GEO.box, dark, bl * 0.96, 0.16, bw * 0.94, 0, 0.34, 0);
+    lifePart(body, LIFE_GEO.box, bodyCol, bl, bh, bw, 0, by + bh / 2, 0);
     if (truck) {
-      lifePart(list, LIFE_GEO.box, 0xd2c9b6, 3.1, 1.55, bw * 0.96, -0.8, by + bh + 0.75, 0);
-      lifePart(list, LIFE_GEO.box, 0x8a7a68, 2.7, 0.12, bw * 0.99, -0.8, by + bh + 0.98, 0);
-      lifePart(list, LIFE_GEO.box, bodyCol, 1.55, 1.0, bw * 0.94, 1.65, by + bh + 0.45, 0);
-      lifePart(list, LIFE_GEO.box, glass, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0);
-      lifePart(list, LIFE_GEO.box, glass, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48);
-      lifePart(list, LIFE_GEO.box, glass, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48);
-      lifePart(list, LIFE_GEO.box, glass, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0);
-      lifePart(list, LIFE_GEO.box, dark, 0.03, 0.8, 0.02, -2.37, by + bh + 0.7, 0);
-      lifePart(list, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, bw * 0.5 + 0.08);
-      lifePart(list, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, -bw * 0.5 - 0.08);
+      lifePart(body, LIFE_GEO.box, 0xd2c9b6, 3.1, 1.55, bw * 0.96, -0.8, by + bh + 0.75, 0);
+      lifePart(body, LIFE_GEO.box, 0x8a7a68, 2.7, 0.12, bw * 0.99, -0.8, by + bh + 0.98, 0);
+      lifePart(body, LIFE_GEO.box, bodyCol, 1.55, 1.0, bw * 0.94, 1.65, by + bh + 0.45, 0);
+      lifePart(glass, LIFE_GEO.box, glassCol, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0);
+      lifePart(glass, LIFE_GEO.box, glassCol, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48);
+      lifePart(glass, LIFE_GEO.box, glassCol, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48);
+      lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0);
+      lifePart(body, LIFE_GEO.box, dark, 0.03, 0.8, 0.02, -2.37, by + bh + 0.7, 0);
+      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, bw * 0.5 + 0.08);
+      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, -bw * 0.5 - 0.08);
     } else if (van) {
       // 货箱 + 驾驶室，侧面开窗，避免像一个白盒子
-      lifePart(list, LIFE_GEO.box, bodyCol, 3.05, 0.62, bw * 0.98, -0.6, by + bh + 0.29, 0);
-      lifePart(list, LIFE_GEO.box, bodyCol, 1.15, 0.4, bw * 0.94, 1.5, by + bh + 0.2, 0);
-      lifePart(list, LIFE_GEO.box, glass, 0.09, 0.44, bw * 0.82, 2.1, by + bh + 0.16, 0);
-      lifePart(list, LIFE_GEO.box, glass, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, bw * 0.5 + 0.005);
-      lifePart(list, LIFE_GEO.box, glass, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, -bw * 0.5 - 0.005);
-      lifePart(list, LIFE_GEO.box, glass, 0.05, 0.32, bw * 0.64, -2.14, by + bh + 0.24, 0);
-      lifePart(list, LIFE_GEO.box, dark, 0.03, 0.66, 0.02, -2.15, by + bh * 0.5 + 0.1, 0);
-      lifePart(list, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, bw * 0.5 + 0.08);
-      lifePart(list, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, -bw * 0.5 - 0.08);
+      lifePart(body, LIFE_GEO.box, bodyCol, 3.05, 0.62, bw * 0.98, -0.6, by + bh + 0.29, 0);
+      lifePart(body, LIFE_GEO.box, bodyCol, 1.15, 0.4, bw * 0.94, 1.5, by + bh + 0.2, 0);
+      lifePart(glass, LIFE_GEO.box, glassCol, 0.09, 0.44, bw * 0.82, 2.1, by + bh + 0.16, 0);
+      lifePart(glass, LIFE_GEO.box, glassCol, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, bw * 0.5 + 0.005);
+      lifePart(glass, LIFE_GEO.box, glassCol, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, -bw * 0.5 - 0.005);
+      lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.32, bw * 0.64, -2.14, by + bh + 0.24, 0);
+      lifePart(body, LIFE_GEO.box, dark, 0.03, 0.66, 0.02, -2.15, by + bh * 0.5 + 0.1, 0);
+      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, bw * 0.5 + 0.08);
+      lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, -bw * 0.5 - 0.08);
     } else {
-      lifePart(list, LIFE_GEO.box, glass, bl * 0.5, 0.44, bw * 0.9, -0.1, by + bh + 0.16, 0);
-      lifePart(list, LIFE_GEO.box, bodyCol, bl * 0.54, 0.12, bw * 0.94, -0.1, by + bh + 0.42, 0);
-      lifePart(list, LIFE_GEO.box, glass, 1.9, 0.3, 0.04, -0.06, by + bh + 0.16, bw * 0.46);
-      lifePart(list, LIFE_GEO.box, glass, 1.9, 0.3, 0.04, -0.06, by + bh + 0.16, -bw * 0.46);
+      lifePart(glass, LIFE_GEO.box, glassCol, bl * 0.5, 0.44, bw * 0.9, -0.1, by + bh + 0.16, 0);
+      lifePart(body, LIFE_GEO.box, bodyCol, bl * 0.54, 0.12, bw * 0.94, -0.1, by + bh + 0.42, 0);
+      lifePart(glass, LIFE_GEO.box, glassCol, 1.9, 0.3, 0.04, -0.06, by + bh + 0.16, bw * 0.46);
+      lifePart(glass, LIFE_GEO.box, glassCol, 1.9, 0.3, 0.04, -0.06, by + bh + 0.16, -bw * 0.46);
+      // 车窗立柱：开窗时仍保留硬顶和骨架
+      [-1.03, -0.1, 1.03].forEach(function (px) {
+        lifePart(body, LIFE_GEO.box, bodyCol, 0.075, 0.44, 0.06, px, by + bh + 0.16, bw * 0.47);
+        lifePart(body, LIFE_GEO.box, bodyCol, 0.075, 0.44, 0.06, px, by + bh + 0.16, -bw * 0.47);
+      });
+      if (interior) addCarInterior(body, r);
     }
     var wz = bw * 0.46;
     var wx = bl * 0.31;
     var wr = truck ? 0.38 : (van ? 0.36 : 0.32);
     [[-wx, -wz], [-wx, wz], [wx, -wz], [wx, wz]].forEach(function (p) {
-      lifePart(list, LIFE_GEO.cyl, dark, wr, 0.22, wr, p[0], wr, p[1], Math.PI / 2, 0, 0);
-      lifePart(list, LIFE_GEO.cyl, 0x8a8d8c, wr * 0.5, 0.24, wr * 0.5, p[0], wr, p[1], Math.PI / 2, 0, 0);
+      lifePart(body, LIFE_GEO.cyl, dark, wr, 0.22, wr, p[0], wr, p[1], Math.PI / 2, 0, 0);
+      lifePart(body, LIFE_GEO.cyl, 0x8a8d8c, wr * 0.5, 0.24, wr * 0.5, p[0], wr, p[1], Math.PI / 2, 0, 0);
     });
-    lifePart(list, LIFE_GEO.box, 0x35373a, 0.16, 0.24, bw * 0.96, bl * 0.5, 0.46, 0);
-    lifePart(list, LIFE_GEO.box, 0x35373a, 0.16, 0.24, bw * 0.96, -bl * 0.5, 0.46, 0);
-    lifePart(list, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.11, 0.28, bl * 0.5 + 0.01, by + 0.24, bw * 0.32);
-    lifePart(list, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.11, 0.28, bl * 0.5 + 0.01, by + 0.24, -bw * 0.32);
-    lifePart(list, LIFE_GEO.box, 0x9c3a34, 0.06, 0.1, 0.24, -bl * 0.5 - 0.01, by + 0.24, bw * 0.32);
-    lifePart(list, LIFE_GEO.box, 0x9c3a34, 0.06, 0.1, 0.24, -bl * 0.5 - 0.01, by + 0.24, -bw * 0.32);
+    lifePart(body, LIFE_GEO.box, 0x35373a, 0.16, 0.24, bw * 0.96, bl * 0.5, 0.46, 0);
+    lifePart(body, LIFE_GEO.box, 0x35373a, 0.16, 0.24, bw * 0.96, -bl * 0.5, 0.46, 0);
+    lifePart(body, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.11, 0.28, bl * 0.5 + 0.01, by + 0.24, bw * 0.32);
+    lifePart(body, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.11, 0.28, bl * 0.5 + 0.01, by + 0.24, -bw * 0.32);
+    lifePart(body, LIFE_GEO.box, 0x9c3a34, 0.06, 0.1, 0.24, -bl * 0.5 - 0.01, by + 0.24, bw * 0.32);
+    lifePart(body, LIFE_GEO.box, 0x9c3a34, 0.06, 0.1, 0.24, -bl * 0.5 - 0.01, by + 0.24, -bw * 0.32);
     if (taxi) {
-      lifePart(list, LIFE_GEO.box, 0xf0e0b0, 0.66, 0.16, 0.28, -0.1, by + bh + 0.58, 0);
+      lifePart(body, LIFE_GEO.box, 0xf0e0b0, 0.66, 0.16, 0.28, -0.1, by + bh + 0.58, 0);
     }
   }
 
-  function addBusParts(list, r, forceColor) {
-    var body = forceColor || 0x6f7c6a;
+  function addBusParts(body, glass, r, forceColor, interior) {
+    var paint = forceColor || 0x6f7c6a;
     var cream = 0xd8cfb8;
-    var glass = 0x2a3840;
+    var glassCol = 0x2a3840;
     var dark = 0x232528;
     var L = 9.2, W = 2.42;
-    lifePart(list, LIFE_GEO.box, dark, L * 0.97, 0.2, W * 0.94, 0, 0.42, 0);
-    lifePart(list, LIFE_GEO.box, body, L, 1.05, W, 0, 1.0, 0);
-    lifePart(list, LIFE_GEO.box, body, L * 0.99, 1.2, W * 0.98, 0, 2.02, 0);
-    lifePart(list, LIFE_GEO.box, cream, L * 0.995, 0.1, W * 1.006, 0, 1.42, 0);
-    lifePart(list, LIFE_GEO.box, 0xb8beb2, L * 0.94, 0.16, W * 0.9, 0, 2.66, 0);
-    lifePart(list, LIFE_GEO.box, 0x8e958a, 1.5, 0.26, 0.82, 1.4, 2.84, 0);
+    lifePart(body, LIFE_GEO.box, dark, L * 0.97, 0.2, W * 0.94, 0, 0.42, 0);
+    lifePart(body, LIFE_GEO.box, paint, L, 1.05, W, 0, 1.0, 0);
+    // 车身侧围：窗带上下各留一条，侧面留空让玻璃/内饰可见
+    lifePart(body, LIFE_GEO.box, paint, L * 0.99, 0.22, W * 0.98, 0, 1.63, 0);
+    lifePart(body, LIFE_GEO.box, paint, L * 0.99, 0.20, W * 0.98, 0, 2.52, 0);
+    lifePart(body, LIFE_GEO.box, cream, L * 0.995, 0.1, W * 1.006, 0, 1.42, 0);
+    lifePart(body, LIFE_GEO.box, 0xb8beb2, L * 0.94, 0.16, W * 0.9, 0, 2.66, 0);
+    lifePart(body, LIFE_GEO.box, 0x8e958a, 1.5, 0.26, 0.82, 1.4, 2.84, 0);
+    // 前后风挡两侧的立柱
+    [L * 0.5 - 0.1, -L * 0.5 + 0.1].forEach(function (px) {
+      lifePart(body, LIFE_GEO.box, paint, 0.18, 0.72, 0.16, px, 2.08, W * 0.5 - 0.08);
+      lifePart(body, LIFE_GEO.box, paint, 0.18, 0.72, 0.16, px, 2.08, -W * 0.5 + 0.08);
+    });
     // 侧窗与窗柱
-    lifePart(list, LIFE_GEO.box, glass, L * 0.88, 0.68, 0.035, 0, 2.08, W * 0.5 + 0.001);
-    lifePart(list, LIFE_GEO.box, glass, L * 0.88, 0.68, 0.035, 0, 2.08, -W * 0.5 - 0.001);
+    lifePart(glass, LIFE_GEO.box, glassCol, L * 0.88, 0.68, 0.035, 0, 2.08, W * 0.5 + 0.001);
+    lifePart(glass, LIFE_GEO.box, glassCol, L * 0.88, 0.68, 0.035, 0, 2.08, -W * 0.5 - 0.001);
     for (var bx = -3.6; bx <= 3.61; bx += 1.2) {
-      lifePart(list, LIFE_GEO.box, body, 0.13, 0.74, 0.05, bx, 2.08, W * 0.5 + 0.03);
-      lifePart(list, LIFE_GEO.box, body, 0.13, 0.74, 0.05, bx, 2.08, -W * 0.5 - 0.03);
+      lifePart(body, LIFE_GEO.box, paint, 0.13, 0.74, 0.05, bx, 2.08, W * 0.5 + 0.03);
+      lifePart(body, LIFE_GEO.box, paint, 0.13, 0.74, 0.05, bx, 2.08, -W * 0.5 - 0.03);
     }
     // 前后风挡
-    lifePart(list, LIFE_GEO.box, glass, 0.05, 0.95, W * 0.84, L * 0.5 + 0.01, 2.2, 0);
-    lifePart(list, LIFE_GEO.box, glass, 0.05, 0.85, W * 0.8, -L * 0.5 - 0.01, 2.16, 0);
-    lifePart(list, LIFE_GEO.box, cream, 1.1, 0.34, 0.05, L * 0.5 + 0.04, 2.9, 0);
+    lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.95, W * 0.84, L * 0.5 + 0.01, 2.2, 0);
+    lifePart(glass, LIFE_GEO.box, glassCol, 0.05, 0.85, W * 0.8, -L * 0.5 - 0.01, 2.16, 0);
+    lifePart(body, LIFE_GEO.box, cream, 1.1, 0.34, 0.05, L * 0.5 + 0.04, 2.9, 0);
     // 近侧车门（朝人行道）与踏板
-    lifePart(list, LIFE_GEO.box, glass, 1.08, 1.7, 0.04, -0.9, 1.72, -W * 0.5 - 0.025);
-    lifePart(list, LIFE_GEO.box, dark, 1.2, 0.12, 0.5, -0.9, 0.18, -W * 0.5 - 0.22);
-    lifePart(list, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -1.46, 1.72, -W * 0.5 - 0.04);
-    lifePart(list, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -0.34, 1.72, -W * 0.5 - 0.04);
+    lifePart(glass, LIFE_GEO.box, glassCol, 1.08, 1.7, 0.04, -0.9, 1.72, -W * 0.5 - 0.025);
+    lifePart(body, LIFE_GEO.box, dark, 1.2, 0.12, 0.5, -0.9, 0.18, -W * 0.5 - 0.22);
+    lifePart(body, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -1.46, 1.72, -W * 0.5 - 0.04);
+    lifePart(body, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -0.34, 1.72, -W * 0.5 - 0.04);
     // 车轮
     var wz = W * 0.43;
     var wx = L * 0.34;
     var wr = 0.44;
     [[-wx, -wz], [-wx, wz], [wx, -wz], [wx, wz]].forEach(function (p) {
-      lifePart(list, LIFE_GEO.cyl, dark, wr, 0.24, wr, p[0], wr, p[1], Math.PI / 2, 0, 0);
-      lifePart(list, LIFE_GEO.cyl, 0x8a8d8c, wr * 0.48, 0.26, wr * 0.48, p[0], wr, p[1], Math.PI / 2, 0, 0);
+      lifePart(body, LIFE_GEO.cyl, dark, wr, 0.24, wr, p[0], wr, p[1], Math.PI / 2, 0, 0);
+      lifePart(body, LIFE_GEO.cyl, 0x8a8d8c, wr * 0.48, 0.26, wr * 0.48, p[0], wr, p[1], Math.PI / 2, 0, 0);
     });
     // 前后灯
-    lifePart(list, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.16, 0.32, L * 0.5 + 0.02, 0.72, W * 0.34);
-    lifePart(list, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.16, 0.32, L * 0.5 + 0.02, 0.72, -W * 0.34);
-    lifePart(list, LIFE_GEO.box, 0x9c3a34, 0.06, 0.14, 0.26, -L * 0.5 - 0.02, 0.72, W * 0.34);
-    lifePart(list, LIFE_GEO.box, 0x9c3a34, 0.06, 0.14, 0.26, -L * 0.5 - 0.02, 0.72, -W * 0.34);
+    lifePart(body, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.16, 0.32, L * 0.5 + 0.02, 0.72, W * 0.34);
+    lifePart(body, LIFE_GEO.box, 0xf2e6c8, 0.07, 0.16, 0.32, L * 0.5 + 0.02, 0.72, -W * 0.34);
+    lifePart(body, LIFE_GEO.box, 0x9c3a34, 0.06, 0.14, 0.26, -L * 0.5 - 0.02, 0.72, W * 0.34);
+    lifePart(body, LIFE_GEO.box, 0x9c3a34, 0.06, 0.14, 0.26, -L * 0.5 - 0.02, 0.72, -W * 0.34);
+    if (interior) addBusInterior(body, r);
   }
 
   function addBikeParts(list, r, ebike) {
@@ -4611,14 +4709,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var i = 0; i < specs.length; i++) {
       var sp = specs[i];
       var r = rng('mover' + i);
-      var list = [];
-      if (sp.kind === 'bus') addBusParts(list, r, sp.color);
-      else addCarParts(list, r, sp.kind, sp.color);
-      var geo = mergeLife(list);
+      var body = [], win = [];
+      var style;
+      if (sp.kind === 'bus') {
+        style = pickWindowStyle(r);
+        addBusParts(body, win, r, sp.color, style === 'clear' || style === 'open');
+      } else {
+        style = carWindowStyle(r, sp.kind);
+        addCarParts(body, win, r, sp.kind, sp.color, style === 'clear' || style === 'open');
+      }
+      var geo = mergeLife(body);
       moverGeo.push(geo);
-      var mesh = new THREE.Mesh(geo, LIFE_MAT);
       var grp = new THREE.Group();
-      grp.add(mesh);
+      grp.add(new THREE.Mesh(geo, LIFE_MAT));
+      var winMesh = vehicleWindowMesh(win, style, false);
+      if (winMesh) grp.add(winMesh);
       var frontX = sp.kind === 'bus' ? 4.55 : 2.16;
       var lightY = sp.kind === 'bus' ? 0.98 : 0.66;
       var lightZ = sp.kind === 'bus' ? 0.84 : 0.58;
@@ -5452,9 +5557,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     function addParkedBus(busX, busZ) {
-      var list = [];
-      addBusParts(list, r, 0x6d7a66);
-      var bus = lifeMesh(list);
+      var body = [], win = [];
+      var style = pickWindowStyle(r);
+      addBusParts(body, win, r, 0x6d7a66, style === 'clear' || style === 'open');
+      var bus = new THREE.Group();
+      bus.add(lifeMesh(body));
+      var winMesh = vehicleWindowMesh(win, style, true);
+      if (winMesh) bus.add(winMesh);
       bus.position.set(busX, -0.02, busZ);
       bus.rotation.y = 0;
       A.group.add(bus);
@@ -5485,12 +5594,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     function addParkedCar(x, z, ry, kind, y) {
-      var list = [];
-      addCarParts(list, r, kind || 'sedan');
-      var mesh = lifeMesh(list);
-      mesh.position.set(x, y === undefined ? -0.145 : y, z);
-      if (ry) mesh.rotation.y = ry;
-      A.group.add(mesh);
+      var k = kind || 'sedan';
+      var style = carWindowStyle(r, k);
+      var body = [], win = [];
+      addCarParts(body, win, r, k, undefined,
+        (k !== 'van' && k !== 'truck') && (style === 'clear' || style === 'open'));
+      var car = new THREE.Group();
+      car.add(lifeMesh(body));
+      var winMesh = vehicleWindowMesh(win, style, true);
+      if (winMesh) car.add(winMesh);
+      car.position.set(x, y === undefined ? -0.145 : y, z);
+      if (ry) car.rotation.y = ry;
+      A.group.add(car);
     }
 
     function addBike(x, z, ry, ebike) {
@@ -5588,6 +5703,62 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     buildStreetLife(plan);
     applyLotTime(A);
     return { plan: plan, x: x, group: A.group, assets: A };
+  }
+
+  /* 无尽街道再往前走时，新地块分帧搭建：避免一次性生成整块街区造成掉帧。
+     新地块在很远的前方，有足够时间分几步完成；贴图也在后续帧里逐个预上传。 */
+  function queueLotBuild(plan, x) {
+    var assets = newAssets();
+    assets.group.position.set(x + MODULE, SIDEWALK, plan.frontZ || 0);
+    assets.smoke = [];
+    assets.balloons = [];
+    assets.bubbles = [];
+    assets.catTails = [];
+    assets.dayGroup = new THREE.Group();
+    assets.group.add(assets.dayGroup);
+    stage.add(assets.group);
+    var lot = { plan: plan, x: x, group: assets.group, assets: assets, building: true };
+    buildQueue.push({ lot: lot, step: 0, uploads: null });
+    return lot;
+  }
+
+  function processBuildQueue(now) {
+    if (!buildQueue.length || now - lastBuildStep < 160) return;
+    lastBuildStep = now;
+    var task = buildQueue[0];
+    if (task.uploads) {
+      for (var u = 0; u < 2; u++) {
+        var tex = task.uploads.pop();
+        if (!tex) break;
+        try { renderer.initTexture(tex); } catch (err) {}
+      }
+      if (!task.uploads.length) buildQueue.shift();
+      return;
+    }
+    var lot = task.lot;
+    var plan = lot.plan;
+    var prevA = A;
+    A = lot.assets;
+    if (task.step === 0) {
+      if (plan.type === 'row' || plan.type === 'detached') buildHouse(plan, plan.seed);
+    } else if (task.step === 1) {
+      buildFrontage(plan);
+    } else if (task.step === 2) {
+      buildBackRows(plan);
+    } else if (task.step === 3) {
+      buildStreetLife(plan);
+    } else if (task.step === 4) {
+      applyLotTime(A);
+      lot.building = false;
+      // 先让地块可正常渲染，再在后续帧里把画布贴图预上传到 GPU
+      task.uploads = lot.assets.tex.slice();
+      A = prevA;
+      task.step = 5;
+      if (!task.uploads.length) buildQueue.shift();
+      return;
+    }
+    A = prevA;
+    task.step++;
   }
 
   function applyLotTime(assets) {
@@ -5717,6 +5888,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   function rebuildStreet(seed) {
+    buildQueue = [];
+    lastBuildStep = 0;
     lots.forEach(disposeLot);
     lots = [];
     streetSeed = seed;
@@ -5743,7 +5916,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         var nx = lot.x + POOL * MODULE;
         disposeLot(lot);
         var plan = planner.next();
-        lot = buildLot(plan, nx);
+        lot = queueLotBuild(plan, nx);
         lots[i] = lot;
       }
     }
@@ -5859,6 +6032,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   function animateLot(lot, t) {
+    if (!lot || lot.building) return;
     var a = lot.assets;
     var dt = a.lastT ? Math.min(0.06, (t - a.lastT) / 1000) : 0.016;
     a.lastT = t;
@@ -6044,6 +6218,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (!lastFrame) lastFrame = now;
     var dt = Math.min(0.2, (now - lastFrame) / 1000);
     lastFrame = now;
+    processBuildQueue(now);
     if (riding && !transitioning) {
       rideX += rideSpeed * dt;
       recycleLots();
