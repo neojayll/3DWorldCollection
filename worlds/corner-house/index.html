@@ -898,6 +898,98 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     x.fillRect(0, 0, w, 8);
   }, false);
 
+  /* 房屋窗户内部：窗帘 + 家具 + 台灯，白天暗、夜晚亮两种版本 */
+  function makeRoomTexture(lit) {
+    return canvasTexture(128, 256, function (x, w, h) {
+      var wall = x.createLinearGradient(0, 0, 0, h);
+      if (lit) {
+        wall.addColorStop(0, '#7a5638');
+        wall.addColorStop(0.6, '#4a3224');
+        wall.addColorStop(1, '#2a1d17');
+      } else {
+        wall.addColorStop(0, '#4a4650');
+        wall.addColorStop(0.6, '#30333a');
+        wall.addColorStop(1, '#22262c');
+      }
+      x.fillStyle = wall;
+      x.fillRect(0, 0, w, h);
+      // 墙上的画
+      x.fillStyle = lit ? '#8a5a36' : '#6a5544';
+      x.fillRect(40, 54, 48, 40);
+      x.fillStyle = lit ? '#d9a468' : '#3f5a66';
+      x.fillRect(44, 58, 40, 32);
+      x.fillStyle = lit ? '#f2c98e' : '#e8c48a';
+      x.beginPath();
+      x.arc(66, 70, 7, 0, Math.PI * 2);
+      x.fill();
+      x.fillStyle = lit ? '#b5764a' : '#2f4450';
+      x.beginPath();
+      x.moveTo(46, 88);
+      x.lineTo(60, 72);
+      x.lineTo(74, 88);
+      x.closePath();
+      x.fill();
+      // 窗帘
+      x.fillStyle = lit ? 'rgba(122,78,48,0.92)' : 'rgba(92,78,70,0.94)';
+      x.fillRect(0, 0, 28, h);
+      x.fillRect(w - 28, 0, 28, h);
+      for (var f = 0; f < 3; f++) {
+        x.fillStyle = lit ? 'rgba(190,128,78,0.34)' : 'rgba(150,124,102,0.32)';
+        x.fillRect(5 + f * 8, 0, 3, h);
+        x.fillRect(w - 26 + f * 8, 0, 3, h);
+      }
+      x.fillStyle = lit ? '#5a3a24' : '#2a2626';
+      x.fillRect(0, 8, w, 4);
+      // 沙发
+      x.fillStyle = lit ? '#6a4430' : '#5a4a42';
+      x.fillRect(22, 170, 84, 34);
+      x.fillStyle = lit ? '#8a5a3c' : '#6a5548';
+      x.fillRect(26, 162, 76, 18);
+      x.fillStyle = lit ? '#a06e4a' : '#7a5f4c';
+      x.fillRect(30, 166, 30, 10);
+      x.fillRect(68, 166, 30, 10);
+      // 小桌和植物
+      x.fillStyle = lit ? '#7a4e30' : '#5a4638';
+      x.fillRect(96, 192, 26, 6);
+      x.fillRect(100, 198, 4, 22);
+      x.fillRect(114, 198, 4, 22);
+      x.fillStyle = '#3f5a44';
+      x.beginPath();
+      x.arc(100, 176, 10, 0, Math.PI * 2);
+      x.fill();
+      x.fillStyle = lit ? '#6a4a32' : '#4a3a2e';
+      x.fillRect(93, 186, 14, 7);
+      // 落地灯
+      x.fillStyle = lit ? '#ffe1a0' : '#c8a86a';
+      x.beginPath();
+      x.moveTo(108, 108);
+      x.lineTo(122, 108);
+      x.lineTo(118, 132);
+      x.lineTo(112, 132);
+      x.closePath();
+      x.fill();
+      x.fillStyle = '#4a403a';
+      x.fillRect(114, 132, 2, 40);
+      if (lit) {
+        var glow = x.createRadialGradient(115, 120, 2, 115, 120, 46);
+        glow.addColorStop(0, 'rgba(255,222,160,0.55)');
+        glow.addColorStop(1, 'rgba(255,200,120,0)');
+        x.fillStyle = glow;
+        x.fillRect(60, 70, 68, 100);
+      }
+      // 地板和内阴影
+      x.fillStyle = lit ? '#3a261a' : '#2a2420';
+      x.fillRect(0, h - 30, w, 30);
+      var vig = x.createRadialGradient(w / 2, h / 2, 18, w / 2, h / 2, 92);
+      vig.addColorStop(0, 'rgba(0,0,0,0)');
+      vig.addColorStop(1, 'rgba(0,0,0,0.26)');
+      x.fillStyle = vig;
+      x.fillRect(0, 0, w, h);
+    }, false);
+  }
+  BASE.roomDark = makeRoomTexture(false);
+  BASE.roomLit = makeRoomTexture(true);
+
   BASE.slate = canvasTexture(256, 256, function (x) {
     var r = rng('slate-tex');
     x.fillStyle = '#8d8a90';
@@ -2983,12 +3075,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     nightMat(mGlass, 0xd2e8e2, 0xbfd2dc, 0.1, 0.22);
     var mOpening = matStd(0x120f18, 1);
     var mUnlit = matBasic({
-      map: BASE.darkGlass,
-      color: fam.id === 'brick' ? 0xd8b8a8 : (fam.id === 'teal' ? 0xcfe4e2 : 0xbccfd6)
+      map: BASE.roomDark,
+      color: 0xffffff
     });
-    nightMat(mUnlit, mUnlit.color.getHex(), 0xa8c2d2);
+    // 白天露出室内，夜里未开灯的窗户压暗
+    nightMat(mUnlit, 0x3a302a, 0xffffff);
     var litMats = plan.litColors.map(function (color) {
-      return nightMat(matBasic({ map: BASE.windowGlow, color: color }), color, 0x22303a);
+      return nightMat(matBasic({ map: BASE.roomLit, color: color }), color, 0x22303a);
     });
     var mHalo = matBasic({
       map: GLOW, color: plan.family.id === 'teal' ? 0xbfe0dc : 0xffb070,
@@ -2996,6 +3089,66 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       depthWrite: false, toneMapped: false
     });
     nightMat(mHalo, undefined, undefined, 0.16, 0);
+
+    /* ---- 本栋楼统一的窗玻璃颜色/透明度，不同楼随机 ---- */
+    var houseGlassRoll = r();
+    var houseGlassColor, houseGlassAlpha;
+    if (houseGlassRoll < 0.42) {
+      houseGlassColor = r.pick([0xcfe6ea, 0xbfd8e0, 0xd8e6e0, 0xc8dfd8, 0xbcd4de]);
+      houseGlassAlpha = 0.14 + r() * 0.24;
+    } else if (houseGlassRoll < 0.64) {
+      houseGlassColor = r.pick([0x2a3c46, 0x1f2e36, 0x31424a, 0x38484a]);
+      houseGlassAlpha = 0.55 + r() * 0.3;
+    } else if (houseGlassRoll < 0.84) {
+      houseGlassColor = r.pick([0x9fb4ba, 0xaebfc0, 0xb8c6c2, 0x93a9b0]);
+      houseGlassAlpha = 0.7 + r() * 0.24;
+    } else {
+      houseGlassColor = r.pick([0x202b31, 0x2f3d42, 0x3a474a]);
+      houseGlassAlpha = 1;
+    }
+    var houseGlassPanes = [];
+    function pushHouseGlass(geo, g, x, y, z) {
+      var local = new THREE.Matrix4().makeTranslation(x, y, z);
+      var m = new THREE.Matrix4();
+      if (g) m.compose(g.position, g.quaternion, g.scale);
+      m.multiply(local);
+      houseGlassPanes.push({ geo: geo, m: m, uo: r() });
+    }
+    function flushHouseGlass() {
+      if (!houseGlassPanes.length) return;
+      var withAlpha = houseGlassAlpha < 0.999;
+      var hc = new THREE.Color(houseGlassColor);
+      var pos = [], nor = [], uv = [], col = [];
+      for (var gi = 0; gi < houseGlassPanes.length; gi++) {
+        var item = houseGlassPanes[gi];
+        var pane = item.geo;
+        pane.applyMatrix4(item.m);
+        var ng = pane;
+        if (pane.index) {
+          ng = pane.toNonIndexed();
+          pane.dispose();
+        }
+        var pa = ng.attributes.position.array;
+        var na = ng.attributes.normal.array;
+        var ua = ng.attributes.uv ? ng.attributes.uv.array : null;
+        for (var k = 0; k < pa.length; k += 3) {
+          pos.push(pa[k], pa[k + 1], pa[k + 2]);
+          nor.push(na[k], na[k + 1], na[k + 2]);
+          var ui = (k / 3) * 2;
+          uv.push((ua ? ua[ui] : 0) + item.uo, ua ? ua[ui + 1] : 0);
+          col.push(hc.r, hc.g, hc.b);
+          if (withAlpha) col.push(houseGlassAlpha);
+        }
+        ng.dispose();
+      }
+      var merged = new THREE.BufferGeometry();
+      merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      merged.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      merged.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      merged.setAttribute('color', new THREE.Float32BufferAttribute(col, withAlpha ? 4 : 3));
+      A.geos.push(merged);
+      A.group.add(new THREE.Mesh(merged, withAlpha ? WIN_CLEAR_MAT : WIN_OPAQUE_MAT));
+    }
 
     /* ---- 外墙上部 ---- */
     var core = addBox(A.group, mCore, W - 0.06, upperH, D - 0.06, -W / 2, shopH + upperH / 2, -D / 2);
@@ -3169,7 +3322,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addPanel(g, mOpening, w, h, 0, 0, 0.012);
       }
       if (opts.lit) {
-        addPanel(g, mHalo, w * 1.9, h * 1.6, 0, 0, 0.016);
+        addPanel(g, mHalo, w * (opts.hero ? 2.8 : 1.9), h * (opts.hero ? 2.2 : 1.6), 0, 0, 0.016);
         addPanel(g, opts.litMat, w - 0.16, paneH - 0.06, 0, paneCy, 0.04);
         if (arched) {
           var arcGlass = new THREE.Mesh(ownGeo(new THREE.CircleGeometry(r - 0.08, 18, 0, Math.PI)), opts.litMat);
@@ -3182,6 +3335,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           var arcDark = new THREE.Mesh(ownGeo(new THREE.CircleGeometry(r - 0.08, 18, 0, Math.PI)), mUnlit);
           arcDark.position.set(0, arcY, 0.04);
           g.add(arcDark);
+        }
+      }
+
+      // 室内窗玻璃：整栋楼统一颜色/透明度；亮灯窗直接开窗透光
+      if (!opts.hero) {
+        pushHouseGlass(new THREE.PlaneGeometry(w - 0.13, paneH - 0.04), g, 0, paneCy, 0.047);
+        if (arched) {
+          pushHouseGlass(new THREE.CircleGeometry(r - 0.065, 18, 0, Math.PI), g, 0, arcY, 0.047);
         }
       }
 
@@ -3254,21 +3415,32 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     function buildWindows(face, bays, span) {
       var bw = span / bays;
       var floorCount = plan.floors - 1;
+      // 每栋楼随机挑一扇临街窗作为夜间主角，透出暖光
+      var heroFloor = -1, heroBay = -1;
+      if (face === 'front' && floorCount > 0) {
+        heroFloor = floorCount > 1 ? 1 + Math.floor(r() * (floorCount - 1)) : 0;
+        heroBay = Math.floor(r() * bays);
+        if (plan.bay && plan.bay.floor === heroFloor && plan.bay.bay === heroBay) {
+          heroBay = (heroBay + 1) % bays;
+        }
+      }
       for (var f = 0; f < floorCount; f++) {
         var baseY = shopH + f * floorH;
         var doubleRow = r.chance(plan.doubleWin);
         for (var bay = 0; bay < bays; bay++) {
           if (face === 'front' && plan.bay && f === plan.bay.floor && bay === plan.bay.bay) continue;
-          if (r.chance(plan.blankWin)) continue;
+          var isHero = face === 'front' && f === heroFloor && bay === heroBay;
+          if (!isHero && r.chance(plan.blankWin)) continue;
           var u = (face === 'front' ? -W : -D) + (bay + 0.5) * bw;
           var winW = Math.min(bw * 0.54, 1.12);
           var winH = floorH * 0.52;
           var cy = baseY + floorH * 0.54;
-          var lit = r.chance(plan.litChance * (f === floorCount - 1 ? 0.82 : 1.04));
+          var lit = isHero || r.chance(plan.litChance * (f === floorCount - 1 ? 0.82 : 1.04));
           var litMat = litMats[Math.floor(r() * litMats.length)];
-          var balcony = !doubleRow && r.chance(plan.balconyChance) && f > 0;
+          var balcony = !isHero && !doubleRow && r.chance(plan.balconyChance) && f > 0;
           var optsBase = {
             lit: lit,
+            hero: isHero,
             litMat: litMat,
             arched: fam.id === 'plum' && !doubleRow && r.chance(0.58),
             mullion: fam.id === 'brick' ? 'v' : 'h',
@@ -3304,6 +3476,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addBox(A.group, mTrim, bayW + 0.18, 0.1, bayD + 0.16, bayX, bayCy - bayH / 2 - 0.02, bayD / 2);
       addBox(A.group, mTrim, bayW + 0.2, 0.11, bayD + 0.2, bayX, bayCy + bayH / 2 + 0.03, bayD / 2);
       addPanel(A.group, bayPane, bayW - 0.26, bayH - 0.42, bayX, bayCy + 0.06, bayD + 0.012);
+      pushHouseGlass(new THREE.PlaneGeometry(bayW - 0.3, bayH - 0.46), null, bayX, bayCy + 0.06, bayD + 0.02);
       addBox(A.group, mFrame, 0.055, bayH - 0.36, 0.06, bayX, bayCy + 0.04, bayD + 0.03);
       addBox(A.group, mFrame, bayW - 0.2, 0.05, 0.06, bayX, bayCy + 0.02, bayD + 0.03);
       addBox(A.group, mTrim, bayW - 0.2, 0.12, 0.2, bayX, bayCy - bayH / 2 - 0.12, bayD + 0.06);
@@ -3420,6 +3593,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addBox(A.group, mDark, dormW + 0.3, 0.1, 0.12, dormX, dormBase + dormH + 0.1, dormZ + 0.58);
         var dormPane = r.chance(0.6) ? litMats[0] : mUnlit;
         addPanel(A.group, dormPane, dormW - 0.3, 0.5, dormX, dormBase + 0.58, dormZ + 0.556);
+        pushHouseGlass(new THREE.PlaneGeometry(dormW - 0.34, 0.46), null, dormX, dormBase + 0.58, dormZ + 0.567);
         addBox(A.group, mTrim, 0.05, 0.54, 0.07, dormX, dormBase + 0.58, dormZ + 0.58);
         addBox(A.group, mTrim, dormW - 0.2, 0.06, 0.07, dormX, dormBase + 0.84, dormZ + 0.58);
         addBox(A.group, mTrim, dormW - 0.2, 0.06, 0.07, dormX, dormBase + 0.33, dormZ + 0.58);
@@ -3460,6 +3634,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         attic.rotation.y = Math.PI / 2;
         A.group.add(attic);
         addPanel(attic, r.chance(0.5) ? litMats[0] : mUnlit, 0.62, 0.62, 0, 0, 0.012);
+        pushHouseGlass(new THREE.PlaneGeometry(0.56, 0.56), attic, 0, 0, 0.02);
         var ring = new THREE.Mesh(ownGeo(new THREE.TorusGeometry(0.36, 0.05, 5, 20)), mTrim);
         ring.position.z = 0.03;
         attic.add(ring);
@@ -3770,6 +3945,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addBox(A.group, mFrame, 0.12, 0.05, 0.12, -W + 0.16, 3.2, 0.1);
     }
 
+    flushHouseGlass();
     return A;
   }
 
@@ -4519,31 +4695,36 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     emissive: 0xffffff, emissiveMap: GLARE_TEX, emissiveIntensity: 0.22
   });
 
-  function glassPart(list, r, geo, sx, sy, sz, x, y, z, rx, ry, rz, opts) {
-    opts = opts || {};
-    var color, a;
-    if (opts.forceOpaque) {
-      color = r.chance(0.55) ? r.pick([0x1a242a, 0x222c31, 0x161e23]) : r.pick([0xaebfc4, 0xc4d2d4, 0x9fb0b6]);
-      a = 1;
-    } else {
-      var roll = r();
-      var clearP = opts.front ? 0.78 : 0.60;
-      var openP = opts.front ? 0.08 : 0.15;
-      var lightP = opts.front ? 0.07 : 0.12;
-      if (roll < clearP) {
-        color = r.pick([0xd8ecf2, 0xc8dde4, 0xe4ebe6, 0xd2e1e9, 0xbdd2da]);
-        a = opts.front ? (0.06 + r() * 0.15) : (0.09 + r() * 0.27);
-      } else if (roll < clearP + openP) {
-        return; // 开窗
-      } else if (roll < clearP + openP + lightP) {
-        color = r.pick([0xaebfc4, 0xc4d2d4, 0x9fb0b6]);
-        a = 1;
-      } else {
-        color = r.pick([0x1a242a, 0x222c31, 0x161e23]);
-        a = 1;
-      }
+  /* 每辆车选一套统一的车窗颜色与透明度，车内每块玻璃只随机开/关 */
+  function pickVehicleGlass(r, forceOpaque) {
+    if (forceOpaque) {
+      var fdark = r.chance(0.55);
+      return {
+        color: fdark ? r.pick([0x1a242a, 0x222c31, 0x161e23]) : r.pick([0xaebfc4, 0xc4d2d4, 0x9fb0b6]),
+        alpha: 1
+      };
     }
-    list.push({ geo: geo, color: color, s: [sx, sy, sz], p: [x, y, z], r: [rx || 0, ry || 0, rz || 0], a: a, uo: r() });
+    var roll = r();
+    if (roll < 0.46) {
+      return { color: r.pick([0xcfe6ea, 0xbfd8e0, 0xd8e6e0, 0xc8dfd8, 0xbcd4de]), alpha: 0.12 + r() * 0.22 };
+    }
+    if (roll < 0.66) {
+      return { color: r.pick([0x2a3c46, 0x1f2e36, 0x31424a, 0x38484a]), alpha: 0.55 + r() * 0.35 };
+    }
+    if (roll < 0.84) {
+      return { color: r.pick([0x9fb4ba, 0xaebfc0, 0xb8c6c2, 0x93a9b0]), alpha: 0.72 + r() * 0.24 };
+    }
+    return { color: r.pick([0x1a242a, 0x222c31, 0x3a474a]), alpha: 1 };
+  }
+
+  function glassPart(list, r, geo, sx, sy, sz, x, y, z, rx, ry, rz, opts, glass) {
+    opts = opts || {};
+    var openChance = opts.front ? 0.10 : 0.18;
+    if (r() < openChance) return; // 开窗
+    list.push({
+      geo: geo, color: glass.color, s: [sx, sy, sz], p: [x, y, z],
+      r: [rx || 0, ry || 0, rz || 0], a: glass.alpha, uo: r()
+    });
   }
 
   function addWindowMeshes(parent, list, track) {
@@ -4627,6 +4808,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var bl = truck ? 5.0 : (van ? 4.6 : 4.2);
     var bh = truck ? 0.7 : (van ? 0.88 : 0.62);
     var by = 0.56;
+    var glassCfg = pickVehicleGlass(r, van || truck);
     lifePart(body, LIFE_GEO.box, dark, bl * 0.96, 0.16, bw * 0.94, 0, 0.34, 0);
     lifePart(body, LIFE_GEO.box, bodyCol, bl, bh, bw, 0, by + bh / 2, 0);
     if (truck || van) {
@@ -4635,10 +4817,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         lifePart(body, LIFE_GEO.box, 0xd2c9b6, 3.1, 1.55, bw * 0.96, -0.8, by + bh + 0.75, 0);
         lifePart(body, LIFE_GEO.box, 0x8a7a68, 2.7, 0.12, bw * 0.99, -0.8, by + bh + 0.98, 0);
         lifePart(body, LIFE_GEO.box, bodyCol, 1.55, 1.0, bw * 0.94, 1.65, by + bh + 0.45, 0);
-        glassPart(glass, r, LIFE_GEO.box, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0, 0, 0, 0, op);
-        glassPart(glass, r, LIFE_GEO.box, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48, 0, 0, 0, op);
-        glassPart(glass, r, LIFE_GEO.box, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48, 0, 0, 0, op);
-        glassPart(glass, r, LIFE_GEO.box, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 0.09, 0.48, bw * 0.82, 2.44, by + bh + 0.68, 0, 0, 0, 0, op, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, bw * 0.48, 0, 0, 0, op, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 0.75, 0.38, 0.05, 1.75, by + bh + 0.7, -bw * 0.48, 0, 0, 0, op, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 0.05, 0.36, bw * 0.62, -2.36, by + bh + 0.95, 0, 0, 0, 0, op, glassCfg);
         lifePart(body, LIFE_GEO.box, dark, 0.03, 0.8, 0.02, -2.37, by + bh + 0.7, 0);
         lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, bw * 0.5 + 0.08);
         lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.16, 2.35, by + bh + 0.62, -bw * 0.5 - 0.08);
@@ -4646,10 +4828,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         // 货箱 + 驾驶室，侧面开窗，避免像一个白盒子
         lifePart(body, LIFE_GEO.box, bodyCol, 3.05, 0.62, bw * 0.98, -0.6, by + bh + 0.29, 0);
         lifePart(body, LIFE_GEO.box, bodyCol, 1.15, 0.4, bw * 0.94, 1.5, by + bh + 0.2, 0);
-        glassPart(glass, r, LIFE_GEO.box, 0.09, 0.44, bw * 0.82, 2.1, by + bh + 0.16, 0, 0, 0, 0, op);
-        glassPart(glass, r, LIFE_GEO.box, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, bw * 0.5 + 0.005, 0, 0, 0, op);
-        glassPart(glass, r, LIFE_GEO.box, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, -bw * 0.5 - 0.005, 0, 0, 0, op);
-        glassPart(glass, r, LIFE_GEO.box, 0.05, 0.32, bw * 0.64, -2.14, by + bh + 0.24, 0, 0, 0, 0, op);
+        glassPart(glass, r, LIFE_GEO.box, 0.09, 0.44, bw * 0.82, 2.1, by + bh + 0.16, 0, 0, 0, 0, op, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, bw * 0.5 + 0.005, 0, 0, 0, op, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 1.04, 0.34, 0.05, 1.44, by + bh + 0.2, -bw * 0.5 - 0.005, 0, 0, 0, op, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 0.05, 0.32, bw * 0.64, -2.14, by + bh + 0.24, 0, 0, 0, 0, op, glassCfg);
         lifePart(body, LIFE_GEO.box, dark, 0.03, 0.66, 0.02, -2.15, by + bh * 0.5 + 0.1, 0);
         lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, bw * 0.5 + 0.08);
         lifePart(body, LIFE_GEO.box, dark, 0.06, 0.1, 0.14, 1.98, by + bh + 0.3, -bw * 0.5 - 0.08);
@@ -4658,11 +4840,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var cabY = by + bh + 0.16;
       // 前后侧窗分成两块，每块玻璃独立随机透明度
       [-0.6, 0.42].forEach(function (px) {
-        glassPart(glass, r, LIFE_GEO.box, 0.98, 0.42, 0.035, px, cabY, bw * 0.46);
-        glassPart(glass, r, LIFE_GEO.box, 0.98, 0.42, 0.035, px, cabY, -bw * 0.46);
+        glassPart(glass, r, LIFE_GEO.box, 0.98, 0.42, 0.035, px, cabY, bw * 0.46, 0, 0, 0, null, glassCfg);
+        glassPart(glass, r, LIFE_GEO.box, 0.98, 0.42, 0.035, px, cabY, -bw * 0.46, 0, 0, 0, null, glassCfg);
       });
-      glassPart(glass, r, LIFE_GEO.box, 0.035, 0.42, bw * 0.84, 0.94, cabY, 0, 0, 0, 0, { front: true });
-      glassPart(glass, r, LIFE_GEO.box, 0.035, 0.42, bw * 0.84, -1.14, cabY, 0, 0, 0, 0, { front: true });
+      glassPart(glass, r, LIFE_GEO.box, 0.035, 0.42, bw * 0.84, 0.94, cabY, 0, 0, 0, 0, { front: true }, glassCfg);
+      glassPart(glass, r, LIFE_GEO.box, 0.035, 0.42, bw * 0.84, -1.14, cabY, 0, 0, 0, 0, { front: true }, glassCfg);
       lifePart(body, LIFE_GEO.box, bodyCol, bl * 0.54, 0.12, bw * 0.94, -0.1, by + bh + 0.42, 0);
       // 车窗立柱：开窗时仍保留硬顶和骨架
       [-1.03, -0.1, 1.03].forEach(function (px) {
@@ -4694,6 +4876,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var cream = 0xd8cfb8;
     var dark = 0x232528;
     var L = 9.2, W = 2.42;
+    var glassCfg = pickVehicleGlass(r, false);
     lifePart(body, LIFE_GEO.box, dark, L * 0.97, 0.2, W * 0.94, 0, 0.42, 0);
     lifePart(body, LIFE_GEO.box, paint, L, 1.05, W, 0, 1.0, 0);
     // 车身侧围：窗带上下各留一条，侧面留空让玻璃/内饰可见
@@ -4713,15 +4896,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       lifePart(body, LIFE_GEO.box, paint, 0.13, 0.74, 0.05, bx, 2.08, -W * 0.5 - 0.03);
     }
     for (var gx = -3.0; gx <= 3.01; gx += 1.2) {
-      glassPart(glass, r, LIFE_GEO.box, 1.04, 0.68, 0.03, gx, 2.08, W * 0.5 + 0.001);
-      glassPart(glass, r, LIFE_GEO.box, 1.04, 0.68, 0.03, gx, 2.08, -W * 0.5 - 0.001);
+      glassPart(glass, r, LIFE_GEO.box, 1.04, 0.68, 0.03, gx, 2.08, W * 0.5 + 0.001, 0, 0, 0, null, glassCfg);
+      glassPart(glass, r, LIFE_GEO.box, 1.04, 0.68, 0.03, gx, 2.08, -W * 0.5 - 0.001, 0, 0, 0, null, glassCfg);
     }
     // 前后风挡
-    glassPart(glass, r, LIFE_GEO.box, 0.05, 0.95, W * 0.84, L * 0.5 + 0.01, 2.2, 0, 0, 0, 0, { front: true });
-    glassPart(glass, r, LIFE_GEO.box, 0.05, 0.85, W * 0.8, -L * 0.5 - 0.01, 2.16, 0, 0, 0, 0, { front: true });
+    glassPart(glass, r, LIFE_GEO.box, 0.05, 0.95, W * 0.84, L * 0.5 + 0.01, 2.2, 0, 0, 0, 0, { front: true }, glassCfg);
+    glassPart(glass, r, LIFE_GEO.box, 0.05, 0.85, W * 0.8, -L * 0.5 - 0.01, 2.16, 0, 0, 0, 0, { front: true }, glassCfg);
     lifePart(body, LIFE_GEO.box, cream, 1.1, 0.34, 0.05, L * 0.5 + 0.04, 2.9, 0);
     // 近侧车门（朝人行道）与踏板
-    glassPart(glass, r, LIFE_GEO.box, 1.08, 1.7, 0.04, -0.9, 1.72, -W * 0.5 - 0.025);
+    glassPart(glass, r, LIFE_GEO.box, 1.08, 1.7, 0.04, -0.9, 1.72, -W * 0.5 - 0.025, 0, 0, 0, null, glassCfg);
     lifePart(body, LIFE_GEO.box, dark, 1.2, 0.12, 0.5, -0.9, 0.18, -W * 0.5 - 0.22);
     lifePart(body, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -1.46, 1.72, -W * 0.5 - 0.04);
     lifePart(body, LIFE_GEO.box, dark, 0.04, 1.75, 0.06, -0.34, 1.72, -W * 0.5 - 0.04);
