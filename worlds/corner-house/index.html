@@ -3414,8 +3414,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       // 窗台
       addBox(g, mTrim, w + 0.28, 0.08, 0.22, 0, -h / 2 - 0.1, 0.11);
-      // 雪天窗台积雪
-      addBox(g, WEATHER_SNOW_MAT, w + 0.24, 0.07, 0.19, 0, -h / 2 - 0.025, 0.115);
 
       if (!arched) {
         if (opts.mullion === 'v') addBox(g, mTrim, 0.045, h - 0.12, 0.09, 0, 0, 0.075);
@@ -3616,15 +3614,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       roofMesh.castShadow = true;
       roofMesh.receiveShadow = true;
       A.group.add(roofMesh);
-      // 雪天在同一屋面上覆一层雪
-      var snowRoof = new THREE.Mesh(roofGeo, WEATHER_SNOW_MAT);
-      snowRoof.position.y = wallH + 0.07;
-      snowRoof.renderOrder = 2;
-      A.group.add(snowRoof);
-      // 檐口与屋脊压出雪檐，积雪才有厚度
-      addBox(A.group, WEATHER_SNOW_MAT, W + overX * 2 + 0.1, 0.14, 0.22, -W / 2, wallH + 0.06, zf - 0.07);
-      addBox(A.group, WEATHER_SNOW_MAT, W + overX * 2 + 0.1, 0.14, 0.22, -W / 2, wallH + 0.06, zb + 0.07);
-      addBox(A.group, WEATHER_SNOW_MAT, W + overX * 2, 0.12, 0.4, -W / 2, wallH + rise + 0.02, zr);
 
       // 山墙三角
       var gableMat = matStd(plan.wallColor, 0.95);
@@ -3871,7 +3860,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addBox(A.group, mTrim, W + 0.5, 0.24, D + 0.5, -W / 2, wallH + 0.1, -D / 2);
       addBox(A.group, mTrim, W - inset * 2 + 0.4, 0.1, D - inset * 2 + 0.4,
         -W / 2, wallH + mh + 0.12, -D / 2);
-      addWeatherTop(A.group, -W / 2, wallH + mh + 0.17, -D / 2, W - inset * 2 + 0.2, D - inset * 2 + 0.2);
       // 屋顶角饰已移除：背面角饰会从正面屋檐上方露出一截，看起来像悬空部件
     }
 
@@ -5154,7 +5142,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     beam.position.set(d.front + d.beamX * 0.5, 0.06, 0);
     beam.renderOrder = 2;
     grp.add(beam);
-    addBox(grp, WEATHER_SNOW_MAT, d.roofW, 0.1, d.roofD, 0, d.roofY + 0.04, 0);
     var sprays = [];
     [-1, 1].forEach(function (side) {
       var sp = new THREE.Sprite(moverSprayMat);
@@ -5186,6 +5173,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       grp.add(new THREE.Mesh(geo, LIFE_MAT));
       addWindowMeshes(grp, win, false);
       var sprays = addVehicleRig(grp, sp.kind);
+      var snowCap = buildSnowCap(grp, null);
+      if (snowCap) { grp.add(snowCap.mesh); snowCaps.push(snowCap); }
       grp.position.set(0, 0, sp.z);
       if (sp.dir < 0) grp.rotation.y = Math.PI;
       scene.add(grp);
@@ -5211,6 +5200,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     signal.scale.set(0.6, 0.6, 1);
     signal.position.set(2.16, 0.82, -0.78);
     grp.add(signal);
+    var tCap = buildSnowCap(grp, null);
+    if (tCap) { grp.add(tCap.mesh); snowCaps.push(tCap); }
     grp.visible = false;
     scene.add(grp);
     turner = {
@@ -5410,7 +5401,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
   });
   WX_SNOW_GROUND_TEX.wrapS = WX_SNOW_GROUND_TEX.wrapT = THREE.RepeatWrapping;
-  WX_SNOW_GROUND_TEX.repeat.set(9, 3);
+  WX_SNOW_GROUND_TEX.repeat.set(9, 1.5);
 
   var WX_LEAF_GROUND_TEX = wxTexture(256, 256, function (x, w, h) {
     var cols = ['#c2824a', '#a85e38', '#d0a05c', '#8a663a', '#9c4f38'];
@@ -5435,7 +5426,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     x.globalAlpha = 1;
   });
   WX_LEAF_GROUND_TEX.wrapS = WX_LEAF_GROUND_TEX.wrapT = THREE.RepeatWrapping;
-  WX_LEAF_GROUND_TEX.repeat.set(30, 8);
+  WX_LEAF_GROUND_TEX.repeat.set(30, 16);
 
   // 雪天路面车辙：两道压实的深色轮印
   var WX_TRACK_TEX = wxTexture(64, 64, function (x, w, h) {
@@ -5459,11 +5450,324 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   WX_TRACK_TEX.wrapS = THREE.RepeatWrapping;
   WX_TRACK_TEX.repeat.set(STREET_LEN / 7, 1);
 
-  var WEATHER_SNOW_MAT = new THREE.MeshStandardMaterial({
-    color: 0xf2f7fb, roughness: 0.92, metalness: 0,
-    transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide
+  // 物体表面那层雪用的不透明底纹（带一点冷色颗粒）
+  var WX_SNOW_CAP_TEX = wxTexture(128, 128, function (x, w, h) {
+    x.fillStyle = '#ffffff';
+    x.fillRect(0, 0, w, h);
+    for (var i = 0; i < 260; i++) {
+      x.fillStyle = 'rgba(196,212,226,' + (0.1 + Math.random() * 0.28).toFixed(2) + ')';
+      x.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
   });
-  WEATHER_SNOW_MAT.visible = false;
+  WX_SNOW_CAP_TEX.wrapS = WX_SNOW_CAP_TEX.wrapT = THREE.RepeatWrapping;
+
+  /* ---- 积雪：按“顶面高度场”生成，贴合真实表面并自动避开遮挡 ----
+     做法：把一个对象（地块或车辆）里所有朝上的三角面栅格化成高度场，每个格子只取最高的那一层——
+     被屋檐、雨棚、树冠、阳台挡住的地方自然拿不到雪；再按高度场生成边缘收薄、带起伏的雪面，
+     厚度随 snowCover 从物体表面逐渐长出来。栅格抓不到的窄条（窗台、墙顶、灯罩、栏杆）单独补小雪脊。 */
+  var SNOW_CAP_MAT = new THREE.MeshStandardMaterial({
+    color: 0xffffff, vertexColors: true, roughness: 0.96, metalness: 0, map: WX_SNOW_CAP_TEX
+  });
+  var SNOW_MIN_Y = 0.14;
+  var SNOW_CELL = 0.3;
+  var SNOW_EDGE = [0, 0, 0.42, 0.78, 1];
+  var snowCaps = [];
+  var snowCapK = -1;
+
+  function snowNoise(x, z) {
+    var s = Math.sin(x * 1.7 + z * 0.9) * 0.5 + Math.sin(x * 0.6 - z * 1.3 + 1.7) * 0.3 + Math.sin(x * 3.1 + z * 2.7) * 0.2;
+    return s * 0.5 + 0.5;
+  }
+
+  function buildSnowCap(root, skipRoot, opts) {
+    opts = opts || {};
+    var minY = opts.minY === undefined ? SNOW_MIN_Y : opts.minY;
+    var groundY = opts.groundY;
+    root.updateMatrixWorld(true);
+    var tris = [], triOk = [], triGrp = [], groups = [];
+    var minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+    root.traverse(function (o) {
+      if (!o.isMesh || o.userData.noSnow) return;
+      for (var p = o; p; p = p.parent) {
+        if (!p.visible) return;
+        if (skipRoot && p === skipRoot) return;
+      }
+      var g = o.geometry;
+      if (!g || !g.attributes || !g.attributes.position) return;
+      var mat = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!mat || mat.visible === false) return;
+      var snowable = !(mat.transparent && mat.opacity < 0.95) && mat.depthWrite !== false &&
+        mat.blending !== THREE.AdditiveBlending;
+      var twoSided = mat.side === THREE.DoubleSide;
+      var pos = g.attributes.position, idx = g.index, e = o.matrixWorld.elements;
+      var count = idx ? idx.count : pos.count;
+      var buckets = null;
+      for (var i = 0; i < count; i += 3) {
+        var ia = idx ? idx.getX(i) : i, ib = idx ? idx.getX(i + 1) : i + 1, ic = idx ? idx.getX(i + 2) : i + 2;
+        var ax = pos.getX(ia), ay = pos.getY(ia), az = pos.getZ(ia);
+        var bx = pos.getX(ib), by = pos.getY(ib), bz = pos.getZ(ib);
+        var cx = pos.getX(ic), cy = pos.getY(ic), cz = pos.getZ(ic);
+        var x0 = e[0] * ax + e[4] * ay + e[8] * az + e[12], y0 = e[1] * ax + e[5] * ay + e[9] * az + e[13], z0 = e[2] * ax + e[6] * ay + e[10] * az + e[14];
+        var x1 = e[0] * bx + e[4] * by + e[8] * bz + e[12], y1 = e[1] * bx + e[5] * by + e[9] * bz + e[13], z1 = e[2] * bx + e[6] * by + e[10] * bz + e[14];
+        var x2 = e[0] * cx + e[4] * cy + e[8] * cz + e[12], y2 = e[1] * cx + e[5] * cy + e[9] * cz + e[13], z2 = e[2] * cx + e[6] * cy + e[10] * cz + e[14];
+        var ux = x1 - x0, uy = y1 - y0, uz = z1 - z0, vx = x2 - x0, vy = y2 - y0, vz = z2 - z0;
+        var nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        var len = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        if (len < 1e-9) continue;
+        ny /= len;
+        if (!(ny > 0.45 || (twoSided && ny < -0.45))) continue;
+        if (Math.abs(ux * vz - uz * vx) < 1e-5) continue;
+        var top = Math.max(y0, y1, y2);
+        // 贴地的光晕、水洼等装饰层既不积雪也不挡雪
+        if (!snowable && top < 0.3) continue;
+        if (!buckets) buckets = {};
+        var bkey = Math.round(top / 0.08);
+        var bk = buckets[bkey];
+        if (!bk) {
+          bk = buckets[bkey] = {
+            gi: groups.length, minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity,
+            top: -Infinity, ok: snowable, covered: false, thin: false, tris: []
+          };
+          groups.push(bk);
+        }
+        bk.minX = Math.min(bk.minX, x0, x1, x2); bk.maxX = Math.max(bk.maxX, x0, x1, x2);
+        bk.minZ = Math.min(bk.minZ, z0, z1, z2); bk.maxZ = Math.max(bk.maxZ, z0, z1, z2);
+        bk.top = Math.max(bk.top, top);
+        bk.tris.push(tris.length / 9);
+        tris.push(x0, y0, z0, x1, y1, z1, x2, y2, z2);
+        triOk.push(snowable ? 1 : 0);
+        triGrp.push(bk.gi);
+        if (x0 < minX) minX = x0; if (x0 > maxX) maxX = x0;
+        if (x1 < minX) minX = x1; if (x1 > maxX) maxX = x1;
+        if (x2 < minX) minX = x2; if (x2 > maxX) maxX = x2;
+        if (z0 < minZ) minZ = z0; if (z0 > maxZ) maxZ = z0;
+        if (z1 < minZ) minZ = z1; if (z1 > maxZ) maxZ = z1;
+        if (z2 < minZ) minZ = z2; if (z2 > maxZ) maxZ = z2;
+      }
+    });
+    if (!tris.length) return null;
+
+    if (opts.x0 !== undefined) { minX = Math.min(minX, opts.x0); maxX = Math.max(maxX, opts.x1); }
+    if (opts.z0 !== undefined) { minZ = Math.min(minZ, opts.z0); maxZ = Math.max(maxZ, opts.z1); }
+
+    var cell = SNOW_CELL, gi, gb;
+    for (gi = 0; gi < groups.length; gi++) {
+      gb = groups[gi];
+      gb.thin = (gb.maxX - gb.minX) < cell * 1.9 || (gb.maxZ - gb.minZ) < cell * 1.9;
+    }
+
+    // 栅格化：每个格子记录最高的顶面
+    var nx = Math.max(1, Math.ceil((maxX - minX) / cell));
+    var nz = Math.max(1, Math.ceil((maxZ - minZ) / cell));
+    var H = new Float32Array(nx * nz), OK = new Uint8Array(nx * nz), G = new Int32Array(nx * nz);
+    var k;
+    for (k = 0; k < H.length; k++) H[k] = -1e9;
+    var tn = tris.length / 9;
+    for (var t = 0; t < tn; t++) {
+      if (groups[triGrp[t]].thin) continue;
+      var o = t * 9;
+      var ax0 = tris[o], ay0 = tris[o + 1], az0 = tris[o + 2];
+      var ax1 = tris[o + 3], ay1 = tris[o + 4], az1 = tris[o + 5];
+      var ax2 = tris[o + 6], ay2 = tris[o + 7], az2 = tris[o + 8];
+      var den = (az1 - az2) * (ax0 - ax2) + (ax2 - ax1) * (az0 - az2);
+      if (Math.abs(den) < 1e-9) continue;
+      var i0 = Math.max(0, Math.floor((Math.min(ax0, ax1, ax2) - minX) / cell - 0.5));
+      var i1 = Math.min(nx - 1, Math.ceil((Math.max(ax0, ax1, ax2) - minX) / cell - 0.5));
+      var j0 = Math.max(0, Math.floor((Math.min(az0, az1, az2) - minZ) / cell - 0.5));
+      var j1 = Math.min(nz - 1, Math.ceil((Math.max(az0, az1, az2) - minZ) / cell - 0.5));
+      for (var j = j0; j <= j1; j++) {
+        var pz = minZ + (j + 0.5) * cell;
+        for (var i = i0; i <= i1; i++) {
+          var px = minX + (i + 0.5) * cell;
+          var w0 = ((az1 - az2) * (px - ax2) + (ax2 - ax1) * (pz - az2)) / den;
+          var w1 = ((az2 - az0) * (px - ax2) + (ax0 - ax2) * (pz - az2)) / den;
+          var w2 = 1 - w0 - w1;
+          if (w0 < -0.002 || w1 < -0.002 || w2 < -0.002) continue;
+          var py = w0 * ay0 + w1 * ay1 + w2 * ay2;
+          var kk = j * nx + i;
+          if (py > H[kk]) { H[kk] = py; OK[kk] = triOk[t]; G[kk] = triGrp[t]; }
+        }
+      }
+    }
+    for (k = 0; k < H.length; k++) {
+      if (H[k] > -1e8 && G[k] >= 0) groups[G[k]].covered = true;
+    }
+    // 地块范围内没有物体的格子按地面处理（同样受遮挡规则约束）
+    if (groundY !== undefined) {
+      for (k = 0; k < H.length; k++) {
+        if (H[k] < -1e8) { H[k] = groundY; OK[k] = 1; G[k] = -1; }
+      }
+    }
+
+    // 按高度场生成雪面
+    var vx = [], vc = [], vb = [], vt = [], vu = [], idxArr = [];
+    var vmap = {};
+    function vert(ci, cj, hc) {
+      var sum = 0, cnt = 0, di, dj, ii, jj, kq;
+      for (dj = -1; dj <= 0; dj++) {
+        for (di = -1; di <= 0; di++) {
+          ii = ci + di; jj = cj + dj;
+          if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+          kq = jj * nx + ii;
+          if (H[kq] < minY || !OK[kq]) continue;
+          if (Math.abs(H[kq] - hc) > 0.9) continue;
+          sum += H[kq]; cnt++;
+        }
+      }
+      var base = cnt ? sum / cnt : hc;
+      var x = minX + ci * cell, z = minZ + cj * cell;
+      var thick = SNOW_EDGE[cnt] * (0.075 + 0.06 * snowNoise(x, z));
+      var key = ci + '_' + cj + '_' + Math.round(base * 20);
+      var id = vmap[key];
+      if (id === undefined) {
+        id = vmap[key] = vb.length;
+        vx.push(x, base, z); vb.push(base); vt.push(base + thick);
+        vu.push(x / 9.3, z / 9.3);
+        var sh = 0.86 + 0.14 * Math.min(1, thick / 0.13);
+        vc.push(sh * 0.97, sh * 0.985, sh);
+      }
+      return id;
+    }
+    for (var jj2 = 0; jj2 < nz; jj2++) {
+      for (var ii2 = 0; ii2 < nx; ii2++) {
+        var kc = jj2 * nx + ii2;
+        if (H[kc] < minY || !OK[kc]) continue;
+        var hc = H[kc];
+        var va = vert(ii2, jj2, hc), vb2 = vert(ii2 + 1, jj2, hc);
+        var vc2 = vert(ii2 + 1, jj2 + 1, hc), vd = vert(ii2, jj2 + 1, hc);
+        idxArr.push(va, vc2, vb2, va, vd, vc2);
+      }
+    }
+
+    // 窄条（窗台、墙顶、栏杆、灯罩等）补小雪脊：先按长边分段，避免跨过空隙
+    function blocked(bx0, bx1, bz0, bz1, top) {
+      for (var q = 0; q < 9; q++) {
+        var qx = q % 3 === 0 ? bx0 : (q % 3 === 1 ? (bx0 + bx1) / 2 : bx1);
+        var qz = q < 3 ? bz0 : (q < 6 ? (bz0 + bz1) / 2 : bz1);
+        var ci = Math.floor((qx - minX) / cell), cj = Math.floor((qz - minZ) / cell);
+        if (ci < 0 || cj < 0 || ci >= nx || cj >= nz) return false;
+        if (!(H[cj * nx + ci] > top + 0.06)) return false;
+      }
+      return true;
+    }
+    function pillow(bx0, bx1, bz0, bz1, top) {
+      var w = bx1 - bx0, d = bz1 - bz0;
+      if (w < 0.02 || d < 0.02) return;
+      var nu = Math.max(2, Math.min(24, Math.ceil(w / 0.4)));
+      var nv = Math.max(2, Math.min(24, Math.ceil(d / 0.4)));
+      var t0 = 0.05 + 0.05 * snowNoise(bx0, bz0);
+      var base0 = vb.length;
+      for (var b2 = 0; b2 <= nv; b2++) {
+        for (var a2 = 0; a2 <= nu; a2++) {
+          var uu = a2 / nu, vv = b2 / nv;
+          var tap = Math.min(1, Math.min(uu, 1 - uu) * 4) * Math.min(1, Math.min(vv, 1 - vv) * 4);
+          var px2 = bx0 + uu * w, pz2 = bz0 + vv * d;
+          var th = t0 * tap * (0.8 + 0.4 * snowNoise(px2 * 2.3, pz2 * 2.3));
+          vx.push(px2, top, pz2); vb.push(top); vt.push(top + th);
+          vu.push(px2 / 9.3, pz2 / 9.3);
+          var sh2 = 0.86 + 0.14 * Math.min(1, th / 0.1);
+          vc.push(sh2 * 0.97, sh2 * 0.985, sh2);
+        }
+      }
+      for (b2 = 0; b2 < nv; b2++) {
+        for (a2 = 0; a2 < nu; a2++) {
+          var p0 = base0 + b2 * (nu + 1) + a2, p1 = p0 + 1, p2 = p0 + (nu + 1) + 1, p3 = p0 + (nu + 1);
+          idxArr.push(p0, p2, p1, p0, p3, p2);
+        }
+      }
+    }
+    for (gi = 0; gi < groups.length; gi++) {
+      gb = groups[gi];
+      if (!gb.thin || !gb.ok || gb.top < minY) continue;
+      // 绳子、细栏杆这类太细的东西不积雪
+      if (Math.min(gb.maxX - gb.minX, gb.maxZ - gb.minZ) < 0.06) continue;
+      var longX = (gb.maxX - gb.minX) >= (gb.maxZ - gb.minZ);
+      var l0 = longX ? gb.minX : gb.minZ, l1 = longX ? gb.maxX : gb.maxZ;
+      var nb = Math.max(1, Math.ceil((l1 - l0) / 0.25));
+      var occ = new Uint8Array(nb);
+      for (var q2 = 0; q2 < gb.tris.length; q2++) {
+        var qo = gb.tris[q2] * 9;
+        var lo = longX ? Math.min(tris[qo], tris[qo + 3], tris[qo + 6]) : Math.min(tris[qo + 2], tris[qo + 5], tris[qo + 8]);
+        var hi = longX ? Math.max(tris[qo], tris[qo + 3], tris[qo + 6]) : Math.max(tris[qo + 2], tris[qo + 5], tris[qo + 8]);
+        for (var bi = Math.max(0, Math.floor((lo - l0) / 0.25)); bi <= Math.min(nb - 1, Math.floor((hi - l0) / 0.25)); bi++) occ[bi] = 1;
+      }
+      var runStart = -1;
+      for (var bi2 = 0; bi2 <= nb; bi2++) {
+        var on = bi2 < nb && occ[bi2];
+        if (on && runStart < 0) runStart = bi2;
+        if (!on && runStart >= 0) {
+          var r0 = l0 + runStart * 0.25, r1 = Math.min(l1, l0 + bi2 * 0.25);
+          if (longX) {
+            if (!blocked(r0, r1, gb.minZ, gb.maxZ, gb.top)) pillow(r0, r1, gb.minZ, gb.maxZ, gb.top);
+          } else {
+            if (!blocked(gb.minX, gb.maxX, r0, r1, gb.top)) pillow(gb.minX, gb.maxX, r0, r1, gb.top);
+          }
+          runStart = -1;
+        }
+      }
+    }
+
+    if (!idxArr.length) return null;
+    var rootX = root.matrixWorld.elements[12], rootY = root.matrixWorld.elements[13], rootZ = root.matrixWorld.elements[14];
+    var nv3 = vb.length;
+    var pa = new Float32Array(vx), ca = new Float32Array(vc);
+    for (var q3 = 0; q3 < nv3; q3++) {
+      pa[q3 * 3] -= rootX; pa[q3 * 3 + 1] -= rootY; pa[q3 * 3 + 2] -= rootZ;
+      vb[q3] -= rootY; vt[q3] -= rootY;
+    }
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(pa, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(ca, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(vu), 2));
+    geo.setIndex(idxArr);
+    geo.computeVertexNormals();
+    var mesh = new THREE.Mesh(geo, SNOW_CAP_MAT);
+    mesh.userData.noSnow = true;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.visible = false;
+    return { mesh: mesh, base: new Float32Array(vb), top: new Float32Array(vt) };
+  }
+
+  // 雪层厚度随 snowCover 从表面长出来
+  function applySnowCover(c, cover) {
+    if (cover < 0.01) { c.mesh.visible = false; return; }
+    c.mesh.visible = true;
+    var arr = c.mesh.geometry.attributes.position.array;
+    var b = c.base, t = c.top, n = b.length;
+    for (var v = 0; v < n; v++) arr[v * 3 + 1] = b[v] + (t[v] - b[v]) * cover;
+    c.mesh.geometry.attributes.position.needsUpdate = true;
+  }
+  function updateSnowCaps(cover) {
+    if (cover === snowCapK) return;
+    snowCapK = cover;
+    for (var i = snowCaps.length - 1; i >= 0; i--) {
+      var c = snowCaps[i];
+      if (!c.mesh.parent) { snowCaps.splice(i, 1); continue; }
+      applySnowCover(c, cover);
+    }
+  }
+
+  // 下雪时逐帧给一个地块补建雪层，避免一次性卡顿
+  function snowCapStep() {
+    for (var i = 0; i < lots.length; i++) {
+      var lot = lots[i];
+      var a = lot.assets;
+      if (!a || lot.building || a.snowCap || a.snowCapTried) continue;
+      a.snowCapTried = true;
+      var cap = buildSnowCap(a.group, a.dayGroup, {
+        x0: lot.x, x1: lot.x + MODULE, z0: -40, z1: 3.7, minY: -1, groundY: 0
+      });
+      if (cap) {
+        a.group.add(cap.mesh);
+        a.geos.push(cap.mesh.geometry);
+        a.snowCap = cap;
+        snowCaps.push(cap);
+        applySnowCover(cap, WEATHER.snowCover);
+      }
+      return;
+    }
+  }
 
   var WEATHER_RIPPLE_MAT = new THREE.MeshBasicMaterial({
     map: WX_RIPPLE_TEX, color: 0xcfe4ef, transparent: true, opacity: 0,
@@ -5476,19 +5780,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     map: WX_SNOW_GROUND_TEX, color: 0xffffff, roughness: 0.94, metalness: 0,
     transparent: true, opacity: 0, depthWrite: false
   });
-  var snowGround = new THREE.Mesh(new THREE.PlaneGeometry(280, 76), snowGroundMat);
+  var snowGround = new THREE.Mesh(new THREE.PlaneGeometry(280, 41.6), snowGroundMat);
   snowGround.rotation.x = -Math.PI / 2;
-  snowGround.position.set(0, 0.1, 7);
+  snowGround.position.set(0, 0.1, 24.2);
   snowGround.renderOrder = 2;
+  snowGround.receiveShadow = true;
   scene.add(snowGround);
+  // 地块后方（后排街区之外）的雪地；地块范围内的人行道、院子由顶面高度场按遮挡规则生成
+  var snowGroundBack = new THREE.Mesh(new THREE.PlaneGeometry(280, 32), snowGroundMat);
+  snowGroundBack.rotation.x = -Math.PI / 2;
+  snowGroundBack.position.set(0, 0.1, -56);
+  snowGroundBack.renderOrder = 2;
+  snowGroundBack.receiveShadow = true;
+  scene.add(snowGroundBack);
+
+  // 街道起点（x<0）没有地块，补一块固定的雪地
+  var snowGroundStart = new THREE.Mesh(new THREE.PlaneGeometry(160, 43.4), snowGroundMat);
+  snowGroundStart.rotation.x = -Math.PI / 2;
+  snowGroundStart.position.set(-80, 0.1, -18.3);
+  snowGroundStart.renderOrder = 2;
+  snowGroundStart.receiveShadow = true;
+  scene.add(snowGroundStart);
 
   var leafGroundMat = new THREE.MeshStandardMaterial({
     map: WX_LEAF_GROUND_TEX, color: 0xffffff, roughness: 1, metalness: 0,
     transparent: true, opacity: 0, depthWrite: false
   });
-  var leafGround = new THREE.Mesh(new THREE.PlaneGeometry(280, 76), leafGroundMat);
+  var leafGround = new THREE.Mesh(new THREE.PlaneGeometry(280, 160), leafGroundMat);
   leafGround.rotation.x = -Math.PI / 2;
-  leafGround.position.set(0, 0.071, 7);
+  leafGround.position.set(0, 0.071, 8);
   leafGround.renderOrder = 3;
   scene.add(leafGround);
 
@@ -5501,6 +5821,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   roadSlush.rotation.x = -Math.PI / 2;
   roadSlush.position.set(0, 0.103, 12.75);
   roadSlush.renderOrder = 3;
+  roadSlush.receiveShadow = true;
   scene.add(roadSlush);
 
   // 各条车道上的车辙（世界坐标固定，不随镜头移动）
@@ -5851,6 +6172,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // 地面积雪 / 落叶 / 水洼：雪地与落叶层按贴图平铺周期取整移动，相对地面静止
     var snowTile = 280 / 9, leafTile = 280 / 30;
     snowGround.position.x = Math.round((rideX + 25) / snowTile) * snowTile;
+    snowGroundBack.position.x = snowGround.position.x;
     leafGround.position.x = Math.round((rideX + 25) / leafTile) * leafTile;
     snowGroundMat.opacity = 0.94 * WEATHER.snowCover;
     snowGround.visible = WEATHER.snowCover > 0.012;
@@ -5882,9 +6204,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       rec.mat.roughness = rec.rough * (1 - 0.5 * wet * rec.k);
     }
 
-    // 屋面与街道家具的积雪 / 雨滴涟漪
-    WEATHER_SNOW_MAT.opacity = Math.min(0.96, WEATHER.snowCover * 1.05);
-    WEATHER_SNOW_MAT.visible = WEATHER.snowCover > 0.012;
+    // 物体表面的积雪随 snowCover 逐渐长出来；雨滴涟漪随雨量出现
+    updateSnowCaps(WEATHER.snowCover);
     WEATHER_RIPPLE_MAT.opacity = 0.5 * w.rain;
     WEATHER_RIPPLE_MAT.visible = w.rain > 0.02;
 
@@ -6018,15 +6339,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return -plan.W + 0.25 + (plan.doorBay + 0.5) * ((plan.W - 0.8) / plan.frontBays);
   }
 
-  // 给水平面叠加天气层：雪天积雪、雨天雨滴涟漪
-  function addWeatherTop(parent, x, y, z, w, d, rx, th) {
-    var hgt = th || 0.1;
-    var slab = addBox(parent, WEATHER_SNOW_MAT, w, hgt, d, x, y + hgt / 2, z);
-    if (rx) slab.rotation.x = rx;
+  // 雨天在物体顶面荡开的雨滴涟漪（积雪由顶面高度场自动生成，这里只放涟漪）
+  function addWeatherTop(parent, x, y, z, w, d, rx) {
     var ring = new THREE.Mesh(GEO.plane, WEATHER_RIPPLE_MAT);
     ring.rotation.x = -Math.PI / 2 + (rx || 0);
     ring.scale.set(w * 0.82, d * 0.82, 1);
-    ring.position.set(x, y + hgt + 0.015, z);
+    ring.position.set(x, y + 0.03, z);
     ring.renderOrder = 4;
     parent.add(ring);
     if (A && A.weatherTops) {
@@ -6035,7 +6353,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         phase: Math.random() * 6.28, speed: 0.5 + Math.random() * 0.55
       });
     }
-    return slab;
+    return ring;
   }
 
   function addLamp(parent, x, z) {
@@ -6043,7 +6361,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addCyl(parent, MAT_FENCE, 0.055, 4.1, x, 2.05, z);
     addBar(parent, MAT_FENCE, new THREE.Vector3(x, 4.05, z), new THREE.Vector3(x + 0.95, 4.1, z + 0.4), 0.045);
     addCyl(parent, MAT_FENCE, 0.3, 0.24, x + 1.0, 4.02, z + 0.42, GEO.cone);
-    addSphere(parent, WEATHER_SNOW_MAT, 0.27, 0.09, 0.27, x + 1.0, 4.13, z + 0.42, GEO.ico);
     var bulbMat = nightMat(matBasic({ color: 0xffe0b0, toneMapped: false }), 0xffe0b0, 0x5f5f5f);
     var bulbMesh = addSphere(parent, bulbMat, 0.12, 0.12, 0.12, x + 1.0, 3.87, z + 0.42);
     var glow = nightSprite(addSprite(parent, sharedLampGlow, x + 1.0, 3.9, z + 0.42, 3.2));
@@ -6071,10 +6388,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addSphere(crown, sharedLeaf, 1.05 * s, 0.9 * s, 1.0 * s, 0, 2.8 * s, 0, GEO.ico).castShadow = true;
     addSphere(crown, sharedLeaf, 0.7 * s, 0.65 * s, 0.7 * s, 0.62 * s, 3.25 * s, 0.15 * s, GEO.ico).castShadow = true;
     addSphere(crown, sharedLeaf, 0.58 * s, 0.6 * s, 0.58 * s, -0.55 * s, 3.1 * s, -0.2 * s, GEO.ico).castShadow = true;
-    // 雪天树冠顶部积雪
-    addSphere(crown, WEATHER_SNOW_MAT, 0.98 * s, 0.2 * s, 0.9 * s, 0, 3.62 * s, 0, GEO.ico);
-    addSphere(crown, WEATHER_SNOW_MAT, 0.66 * s, 0.13 * s, 0.64 * s, 0.62 * s, 3.84 * s, 0.15 * s, GEO.ico);
-    addSphere(crown, WEATHER_SNOW_MAT, 0.55 * s, 0.12 * s, 0.55 * s, -0.55 * s, 3.62 * s, -0.2 * s, GEO.ico);
     if (A && A.sway) {
       A.sway.push({ obj: crown, phase: Math.random() * 6.28, speed: 0.7 + Math.random() * 0.5, amp: 0.02 });
     }
@@ -6402,7 +6715,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var bulbs = [], glows = [];
     [-0.85, 0.85].forEach(function (ox) {
       addCyl(parent, MAT_FENCE, 0.22, 0.18, x + ox, 4.0, z, GEO.cone);
-      addSphere(parent, WEATHER_SNOW_MAT, 0.2, 0.08, 0.2, x + ox, 4.08, z, GEO.ico);
       var bulb = nightMat(matBasic({ color: 0xffe0b0, toneMapped: false }), 0xffe0b0, 0x5f5f5f);
       bulbs.push(addSphere(parent, bulb, 0.09, 0.09, 0.09, x + ox, 3.92, z));
       glows.push(nightSprite(addSprite(parent, sharedLampGlow, x + ox, 3.94, z, 2.7)));
@@ -6442,7 +6754,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var w = b - a;
       if (w > 0.25) {
         addBox(A.group, MAT_HEDGE, w, 0.58, 0.42, (a + b) / 2, 0.29, z + 0.02);
-        addBox(A.group, WEATHER_SNOW_MAT, w, 0.07, 0.44, (a + b) / 2, 0.615, z + 0.02);
         addBox(A.group, MAT_FENCE, w, 0.04, 0.04, (a + b) / 2, 0.76, z + 0.02);
       }
     });
@@ -6451,8 +6762,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (s > 0.6) {
       addBox(A.group, MAT_HEDGE, 0.32, 0.52, s - 0.1, -MODULE + 0.16, 0.26, s / 2);
       addBox(A.group, MAT_HEDGE, 0.32, 0.52, s - 0.1, -0.16, 0.26, s / 2);
-      addBox(A.group, WEATHER_SNOW_MAT, 0.34, 0.07, s - 0.1, -MODULE + 0.16, 0.555, s / 2);
-      addBox(A.group, WEATHER_SNOW_MAT, 0.34, 0.07, s - 0.1, -0.16, 0.555, s / 2);
     }
   }
 
@@ -6697,14 +7006,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var walk = addBox(A.group, MAT_WALK, MODULE, 0.16, 3.5, -MODULE / 2, -0.08, s + 1.75);
     walk.receiveShadow = true;
     addBox(A.group, MAT_CURB, MODULE, 0.17, 0.22, -MODULE / 2, -0.075, s + 3.58).receiveShadow = true;
-    // 路缘上的积雪与路边雪堆，让地面雪也有厚度
-    var snowR = rng(plan.seed + '|snowbank');
-    addBox(A.group, WEATHER_SNOW_MAT, MODULE, 0.14, 0.34, -MODULE / 2, 0.08, s + 3.58);
-    for (var sbi = 0; sbi < 3; sbi++) {
-      addSphere(A.group, WEATHER_SNOW_MAT,
-        0.42 + snowR() * 0.4, 0.15 + snowR() * 0.12, 0.28 + snowR() * 0.2,
-        -MODULE * (0.18 + 0.3 * sbi) + (snowR() - 0.5) * 2.2, 0.05, s + 3.22 + snowR() * 0.3, GEO.ico);
-    }
 
     if (plan.type === 'garden') {
       buildGarden(plan);
@@ -6888,8 +7189,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addWindowMeshes(car, win, true);
       car.position.set(x, y === undefined ? -0.145 : y, z);
       if (ry) car.rotation.y = ry;
-      var pvd = vehicleDims(k);
-      addBox(car, WEATHER_SNOW_MAT, pvd.roofW * 0.9, 0.1, pvd.roofD * 0.9, 0, pvd.roofY + 0.04, 0);
       A.group.add(car);
     }
 
@@ -7599,6 +7898,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     updateCamera(now);
     updateShopLights();
     updateWeather(now, dt);
+    if (WEATHER.snowCover > 0.02) snowCapStep();
     updateMovers(now, dt);
     if (!reduceMotion && !COVER) {
       for (var i = 0; i < lots.length; i++) animateLot(lots[i], now);
