@@ -727,17 +727,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   function mergeGeos(list) {
-    var total = 0, i, hasUv = false, hasWav = false;
+    var total = 0, i, hasUv = false, hasWav = false, hasSway = false;
     for (i = 0; i < list.length; i++) {
       total += list[i].attributes.position.count;
       if (list[i].attributes.uv) hasUv = true;
       if (list[i].attributes.aWave) hasWav = true;
+      if (list[i].attributes.aSway) hasSway = true;
     }
     var pos = new Float32Array(total * 3);
     var nor = new Float32Array(total * 3);
     var col = new Float32Array(total * 3);
     var uv = hasUv ? new Float32Array(total * 2) : null;
     var wav = hasWav ? new Float32Array(total) : null;
+    var sway = hasSway ? new Float32Array(total) : null;
     var o = 0;
     for (i = 0; i < list.length; i++) {
       var g = list[i];
@@ -746,6 +748,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (g.attributes.color) col.set(g.attributes.color.array, o * 3);
       if (uv && g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
       if (wav && g.attributes.aWave) wav.set(g.attributes.aWave.array, o);
+      if (sway && g.attributes.aSway) sway.set(g.attributes.aSway.array, o);
       o += g.attributes.position.count;
     }
     var out = new THREE.BufferGeometry();
@@ -754,6 +757,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     out.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (uv) out.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (wav) out.setAttribute('aWave', new THREE.BufferAttribute(wav, 1));
+    if (sway) out.setAttribute('aSway', new THREE.BufferAttribute(sway, 1));
     return out;
   }
 
@@ -792,6 +796,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   // centreline bows aside ahead of the train and straightens again after it, so
   // the curve is rendered first and then driven through — the scene never warps.
   var uDist = { value: 0 };
+  // grass wind: tips carry aSway=1, roots aSway=0, so only the upper blade bends
+  var grassWindTimeU = { value: 0 }, grassWindAmtU = { value: 1 };
   // two alternating world slots: the next boundary's bend is baked in at plan
   // time (~300m out, hidden in fog) while the current one is still being driven
   var uCurve = { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] };
@@ -893,6 +899,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   ].join('\n');
   var SNOW_FRAG_COMMON = 'uniform float uSnow;\nuniform vec3 uSnowCol;';
   var SNOW_FRAG = '#include <normal_fragment_begin>\nif (uSnow > 0.001) {\n  diffuseColor.rgb = mix(diffuseColor.rgb, uSnowCol, uSnow * smoothstep(0.25, 0.75, normal.y));\n}';
+  // World-space phase keeps neighbouring tiles in step; aSway^2 pins the roots
+  // while the tips lean with a slow gust envelope plus a faster flutter.
+  var GRASS_VERT_COMMON = 'attribute float aSway;\nuniform float uGrassTime;\nuniform float uGrassAmt;';
+  var GRASS_VERT = [
+    '#include <begin_vertex>',
+    'float gwx = modelMatrix[3].x + position.x;',
+    'float gph = gwx * 0.19 + position.z * 0.23;',
+    'float gust = 0.55 + 0.45 * sin(uGrassTime * 0.37 + gwx * 0.021);',
+    'float bend = aSway * aSway * uGrassAmt * gust;',
+    'transformed.x += (sin(uGrassTime * 1.9 + gph) * 0.24 + sin(uGrassTime * 3.7 + gph * 2.1) * 0.07) * bend;',
+    'transformed.z += cos(uGrassTime * 1.4 + gph * 1.3) * 0.13 * bend;',
+    'transformed.y -= abs(sin(uGrassTime * 1.9 + gph)) * 0.035 * bend;'
+  ].join('\n');
   function bendify(mat) {
     mat.onBeforeCompile = function (shader) {
       shader.uniforms.uDist = uDist;
@@ -904,6 +923,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         .replace('#include <beginnormal_vertex>', BEND_NORMAL)
         .replace('#include <project_vertex>', BEND_PROJECT)
         .replace('#include <worldpos_vertex>', BEND_WORLDPOS);
+      if (mat.userData.grassWind) {
+        shader.uniforms.uGrassTime = grassWindTimeU;
+        shader.uniforms.uGrassAmt = grassWindAmtU;
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\n' + GRASS_VERT_COMMON)
+          .replace('#include <begin_vertex>', GRASS_VERT);
+      }
       var su = mat.userData.snowU;
       if (su) {
         shader.uniforms.uSnow = su;
@@ -918,7 +944,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     };
     // no uuid in the key: recycled tiles get fresh window materials every few
     // seconds, and a per-material key would recompile identical shaders each time
-    mat.customProgramCacheKey = function () { return (mat.userData.snowU ? (mat.userData.snowU === groundSnowU ? 'bend-snow-g' : 'bend-snow-s') : 'bend'); };
+    mat.customProgramCacheKey = function () { return (mat.userData.snowU ? (mat.userData.snowU === groundSnowU ? 'bend-snow-g' : 'bend-snow-s') : 'bend') + (mat.userData.grassWind ? '-grass' : ''); };
     return mat;
   }
   function snowify(mat, u) { mat.userData.snowU = u; return bendify(mat); }
@@ -939,6 +965,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
   snowify(groundMat, groundSnowU);
   snowify(stoneMat, stoneSnowU);
+  // Grass is its own material so blade tips can sway in the vertex shader; it
+  // follows the same world bend as the tile it grows on. Blades are emitted in
+  // both windings with upward normals, so they light like the meadow instead of
+  // turning black whenever the viewer sees their back face.
+  var grassMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.FrontSide });
+  grassMat.userData.grassWind = true;
+  bendify(grassMat);
   var trainMat = snowOnly(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: true }), stoneSnowU);
   // shadow depth pass must bend with the world, or shadows detach during curves
   var worldDepthMat = bendify(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
@@ -1635,7 +1668,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     valley:    { track: 'bridge', base: -14, name: '河谷', hFar: 12, hNear: 0,  und: 0.5,  sub: 0,    colA: '#3f6a30', colB: '#557a3c', water: [[-32.5, -19.5]], ridge: 1,    fly: 1,   wave: 0,    gust: 0 },
     plains:    { track: 'ground', base: -1, name: '平原', hFar: 2,  hNear: 1,  und: 0.35, sub: 0,    colA: '#456f2c', colB: '#588334', water: [],               ridge: 0.5,  fly: 0.8, wave: 0,    gust: 0 },
     hills:     { track: 'ground', base: -1, name: '丘陵', hFar: 9,  hNear: 6,  und: 2.2,  sub: 0,    colA: '#47702e', colB: '#5c8438', water: [],               ridge: 1.3,  fly: 0.6, wave: 0,    gust: 0.3 },
-    mountains: { track: 'bridge', base: -14, name: '山岭', hFar: 30, hNear: 26, und: 2.6,  sub: 0,    colA: '#2e2e36', colB: '#40404a', water: [],               ridge: 2.2,  fly: 0.15, wave: 0,   gust: 1 },
+    mountains: { track: 'ground', base: -1, name: '山岭', hFar: 15, hNear: 12, und: 4.0,  sub: 0,    colA: '#46663a', colB: '#66784a', water: [],               ridge: 1.9,  fly: 0.4, wave: 0,   gust: 1 },
     forest:    { track: 'ground', base: -1, name: '森林', hFar: 7,  hNear: 3,  und: 0.8,  sub: 0,    colA: '#2c5228', colB: '#3c6432', water: [],               ridge: 1.2,  fly: 1,   wave: 0,    gust: 0.1 },
     lake:      { track: 'bridge', base: -14, name: '湖泊', hFar: 3,  hNear: 1,  und: 0.4,  sub: 0,    colA: '#3f6a30', colB: '#557a3c', water: [[-175, -18]],   ridge: 0.7,  fly: 0.9, wave: 0.3,  gust: 0 },
     beach:     { track: 'ground', base: -1,  name: '海滩', hFar: 1,  hNear: 1,  und: 0.25, sub: 0,    colA: '#8a7650', colB: '#a08a60', water: [[-175, -46]],   ridge: 0.3,  fly: 0.3, wave: 0.65, gust: 0.15 },
@@ -1905,15 +1938,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     reed.translate(x, gH(x, z) + 0.4, z);
     parts.push(facetColors(reed, '#2a3226', '#36402c', function () { return rnd(); }));
   }
-  // Grass: one merged, non-instanced blade layer (5 triangles per tuft, pushed into
-  // the tile's existing merged mesh, so no extra draw call). Positions, heights and
-  // tints come from vhash on the tuft index plus the tile's world x, so a tile rebuild
-  // paints exactly the same meadow and nothing depends on the rnd() stream. Blades
-  // stay clear of the rail corridor (|z| < 12) and of any water zone of the biome.
+  // Grass clumps: several broad blades per clump, merged once per tile into a
+  // dedicated mesh. aSway is 0 at the root and 1 at the tip so the wind shader can
+  // bend only the upper blade. Every value comes from vhash, so a recycled tile
+  // regrows exactly the same meadow. Clumps stay clear of the rail corridor and
+  // of water.
   function grassParts(parts, gH, ctx, x0, x1, n, ca, cb) {
-    var pos = [], col = [];
-    var cA = new THREE.Color(ca), cB = new THREE.Color(cb), c = new THREE.Color();
-    var SEG = 5, TAU = Math.PI * 2, w0 = ctx.w;
+    var pos = [], nor = [], col = [], sway = [];
+    var cA = new THREE.Color(ca), cB = new THREE.Color(cb), cRoot = new THREE.Color(), cTip = new THREE.Color();
+    var BLADES = 5, TAU = Math.PI * 2, w0 = ctx.w;
     for (var i = 0; i < n; i++) {
       var hx = vhash(i * 1.618 + x0, w0 * 0.13 + 11.1);
       var hz = vhash(i * 2.718 + x1, w0 * 0.29 - 7.3);
@@ -1923,29 +1956,37 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (waterFactor(w0 + gx, gz) > 0.5) continue;
       var gy = gH(gx, gz);
       if (!isFinite(gy)) continue;
-      var hh = 0.45 + hs * 0.55;
-      var rad = 0.085 + hx * 0.09;
-      var ang = hz * TAU;
-      // the lean has to stay small against the blade height: a tip offset much
-      // beyond rad * cos(PI/SEG) flips the far faces, and the merged tile mesh is
-      // rendered FrontSide, so a flipped blade disappears
-      var tipx = gx + (hs - 0.5) * 0.09, tipz = gz + (hz - 0.5) * 0.09;
-      c.copy(cA).lerp(cB, 0.2 + hs * 0.5 + hx * 0.3);
-      for (var s = 0; s < SEG; s++) {
-        var a1 = ang + s / SEG * TAU, a2 = ang + (s + 1) / SEG * TAU;
-        // wound inward-first so the cone faces point outward (material is FrontSide)
-        pos.push(gx + Math.cos(a2) * rad, gy, gz + Math.sin(a2) * rad);
-        pos.push(gx + Math.cos(a1) * rad, gy, gz + Math.sin(a1) * rad);
-        pos.push(tipx, gy + hh, tipz);
-        col.push(c.r, c.g, c.b, c.r, c.g, c.b, c.r, c.g, c.b);
+      var hh = 0.4 + hs * 0.6, spread = 0.2 + hx * 0.26, ang = hz * TAU;
+      cRoot.copy(cA).multiplyScalar(0.72);
+      cTip.copy(cA).lerp(cB, 0.45 + hs * 0.55);
+      for (var b = 0; b < BLADES; b++) {
+        var bh = vhash(i * 7.31 + b * 1.37, w0 * 0.11 + b * 3.3);
+        var ba = ang + b / BLADES * TAU + (bh - 0.5) * 0.7;
+        var bx = gx + Math.cos(ba) * spread * (0.35 + bh * 0.65);
+        var bz = gz + Math.sin(ba) * spread * (0.35 + bh * 0.65);
+        var half = 0.05 + bh * 0.05;
+        var px = -Math.sin(ba) * half, pz = Math.cos(ba) * half;
+        var lean = 0.14 + bh * 0.3;
+        var tipx = bx + Math.cos(ba) * lean + (hs - 0.5) * 0.16;
+        var tipz = bz + Math.sin(ba) * lean + (hz - 0.5) * 0.16;
+        var th = hh * (0.55 + bh * 0.45);
+        // both windings, all normals up: visible from either side and lit like
+        // the ground rather than flashing black on back faces
+        pos.push(bx - px, gy, bz - pz, bx + px, gy, bz + pz, tipx, gy + th, tipz);
+        pos.push(bx + px, gy, bz + pz, bx - px, gy, bz - pz, tipx, gy + th, tipz);
+        for (var nv = 0; nv < 6; nv++) nor.push(0, 1, 0);
+        col.push(cRoot.r, cRoot.g, cRoot.b, cRoot.r, cRoot.g, cRoot.b, cTip.r, cTip.g, cTip.b);
+        col.push(cRoot.r, cRoot.g, cRoot.b, cRoot.r, cRoot.g, cRoot.b, cTip.r, cTip.g, cTip.b);
+        sway.push(0, 0, 1, 0, 0, 1);
       }
     }
     if (!pos.length) return;
     var g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    parts.push(g);
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('aSway', new THREE.Float32BufferAttribute(sway, 1));
+    ctx.grass.push(g);
   }
   function wispAt(ctx, x, y, z) {
     var ws = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: '#c8ccd4', transparent: true, opacity: 0, depthWrite: false, fog: true }));
@@ -2141,29 +2182,26 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function propsMountains(ctx, x0, x1) {
     var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
     function rx() { return rand(x0 - 6, x1 + 6); }
-    // rock spires rising past the deck line, clear of the track corridor
-    for (var s = 0; s < Math.round(9 * kk); s++) {
-      var sx = rx(), sz = (rnd() < 0.5 ? -1 : 1) * rand(16, 46);
-      _px = sx;
-      var by = baseY(sz), h = rand(8, 24), rw = rand(1.6, 3.4);
-      var spire = new THREE.ConeGeometry(rw, h, 5);
-      spire.translate(sx, by + h / 2 - 1, sz);
-      parts.push(facetColors(spire, '#4a4a54', '#5e5e66', function () { return rnd(); }));
-      var base = new THREE.IcosahedronGeometry(rw * 1.3, 0);
-      base.scale(1, 0.6, 1);
-      base.translate(sx, by + 0.5, sz);
-      parts.push(facetColors(base, '#42424c', '#565660', function () { return rnd(); }));
-      // permanent snow cap on the tallest peaks
-      if (h > 15) {
-        var cap = new THREE.ConeGeometry(rw * 0.34, h * 0.22, 5);
-        cap.translate(sx, by + h - 1 - h * 0.11, sz);
-        parts.push(facetColors(cap, '#dfe6f2', '#eef2fa', function () { return rnd(); }));
-      }
+    // Rolling highland: no cones or rock needles. The terrain itself supplies
+    // the rounded relief; this layer adds meadow, pines, low boulders, sheep
+    // and a few stone cottages.
+    grassParts(parts, gH, ctx, x0, x1, Math.round(760 * kk), '#4a6a34', '#7a8f4a');
+    for (var t = 0; t < Math.round(18 * kk); t++) {
+      _px = rx();
+      pineParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(16, 62), rand(0.8, 1.5));
     }
-    for (var t = 0; t < Math.round(14 * kk); t++) { _px = rx(); pineParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(14, 50), rand(0.7, 1.4)); }
-    for (var r = 0; r < Math.round(10 * kk); r++) { _px = rx(); rockParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(13, 55), rand(0.4, 1.4), '#4a4a54', '#5e5e68'); }
-    if (rnd() < 0.55 && k > 0.25) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(20, 30), rand(0.7, 0.9), rnd() < 0.5 ? 1 : -1, '#6a6a72', '#7a7a82');
-    if (rnd() < 0.4 && k > 0.25) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(32, 52), rand(0.65, 0.85), rnd() < 0.5 ? 1 : -1, '#6a6a72', '#7a7a82');
+    for (var r = 0; r < Math.round(7 * kk); r++) {
+      _px = rx();
+      rockParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(15, 58), rand(0.35, 0.95), '#5a5a62', '#6e6e76');
+    }
+    for (var sh = 0; sh < Math.round(6 * kk); sh++) {
+      sheepParts(parts, gH, rx(), rnd() < 0.5 ? rand(18, 60) : rand(-62, -20));
+    }
+    for (var fl = 0; fl < Math.round(6 * kk); fl++) {
+      flowerParts(parts, gH, rx(), rnd() < 0.5 ? rand(16, 60) : rand(-62, -18), Math.round(rand(3, 6)));
+    }
+    if (rnd() < 0.6 && k > 0.25) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(20, 32), rand(0.7, 0.9), rnd() < 0.5 ? 1 : -1, '#7a7468', '#8a8478');
+    if (rnd() < 0.45 && k > 0.25) houseAt(ctx, rx(), (rnd() < 0.5 ? -1 : 1) * rand(34, 54), rand(0.65, 0.85), rnd() < 0.5 ? 1 : -1, '#7a7468', '#8a8478');
   }
 
   function propsForest(ctx, x0, x1) {
@@ -2418,7 +2456,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       return corridorH(h, wx, z);
     };
     _tileGH = gH;
-    var ctx = { idx: idx, w: w, group: group, parts: parts, winParts: winParts, gH: gH };
+    var ctx = { idx: idx, w: w, group: group, parts: parts, winParts: winParts, grass: [], gH: gH };
 
     // ground mesh, per-vertex biome blend. 24 x 84 segments over 48 x 420 m is a
     // 2 m x 5 m grid: fine enough for the shortest wavelength in profileH, so the
@@ -2561,6 +2599,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       merged.name = 'tile';
       merged.receiveShadow = true;
       group.add(merged);
+    }
+    if (ctx.grass.length) {
+      var grassMesh = new THREE.Mesh(mergeGeos(ctx.grass), grassMat);
+      grassMesh.name = 'grass';
+      grassMesh.receiveShadow = true;
+      group.add(grassMesh);
     }
     if (winParts.length) {
       var winGeo = mergeGeos(winParts.map(function (g) {
@@ -5280,6 +5324,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     trainReflection.position.z = currentBiome === 'ocean' ? -10 : moonPathZ + 2;
     riverTex.offset.x -= dt * 0.018;
     waveTimeU.value = t;
+    grassWindTimeU.value = t;
+    grassWindAmtU.value = reduceMotion ? 0 : 0.8 + gustAmt * 0.9;
 
     // valley life: windmill, boat, chimney wisps, mist, lanterns, reflections
     for (var wm = 0; wm < windmillRotors.length; wm++) windmillRotors[wm].rotation.z -= dt * 0.7 * sway;
