@@ -644,6 +644,25 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     });
     CITY.lit = litMat;
     CITY.winTex = winTex;
+    // 白天的楼面：浅色墙面加一格格窗，不再是一块白板
+    var facCanvas = document.createElement('canvas');
+    facCanvas.width = 64; facCanvas.height = 128;
+    var fx = facCanvas.getContext('2d');
+    fx.fillStyle = '#c9cfd3';
+    fx.fillRect(0, 0, 64, 128);
+    for (var fy = 6; fy < 124; fy += 9) {
+      for (var fxx = 6; fxx < 60; fxx += 8) {
+        fx.fillStyle = r() < 0.5 ? '#6f7880' : '#8a939a';
+        fx.fillRect(fxx, fy, 3.5, 4.5);
+      }
+    }
+    var facadeTex = new THREE.CanvasTexture(facCanvas);
+    if ('colorSpace' in facadeTex) facadeTex.colorSpace = THREE.SRGBColorSpace;
+    facadeTex.wrapS = facadeTex.wrapT = THREE.RepeatWrapping;
+    facadeTex.repeat.set(1.6, 2.1);
+    cityMat.map = facadeTex;
+    cityMat.needsUpdate = true;
+    CITY.facadeTex = facadeTex;
     for (var i = 0; i < 18; i++) {
       var ang = r.range(-2.7, 2.5);
       var dist = r.range(95, 145);
@@ -1172,7 +1191,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     STREET_LEN, 0.16, 12, 0, 0.08, 31.5);
   farGrass.receiveShadow = true;
   addBox(scene, new THREE.MeshStandardMaterial({ color: 0x2b3f31, roughness: 1 }),
-    STREET_LEN, 0.82, 0.7, 0, 0.57, 22.45);
+    STREET_LEN, 0.82, 0.7, 0, 0.57, 31.0);
 
   // 每块地皮共用的前场材质（人行道、路缘、草地、栅栏、小径）
   var MAT_WALK = new THREE.MeshStandardMaterial({ color: 0xa89a90, roughness: 0.94 });
@@ -2084,7 +2103,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       backMats: [], walkers: [], birds: [], steam: [],
       visitors: [], transit: [],
       laundryDrums: [], dayGroup: null,
-      windowLights: [], lamps: [], sway: [], weatherTops: []
+      windowLights: [], lamps: [], sway: [], weatherTops: [], umbrellas: []
     };
   }
   function ownMat(m) { A.mats.push(m); return m; }
@@ -3395,6 +3414,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       // 窗台
       addBox(g, mTrim, w + 0.28, 0.08, 0.22, 0, -h / 2 - 0.1, 0.11);
+      // 雪天窗台积雪
+      addBox(g, WEATHER_SNOW_MAT, w + 0.24, 0.07, 0.19, 0, -h / 2 - 0.025, 0.115);
 
       if (!arched) {
         if (opts.mullion === 'v') addBox(g, mTrim, 0.045, h - 0.12, 0.09, 0, 0, 0.075);
@@ -3597,9 +3618,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       A.group.add(roofMesh);
       // 雪天在同一屋面上覆一层雪
       var snowRoof = new THREE.Mesh(roofGeo, WEATHER_SNOW_MAT);
-      snowRoof.position.y = wallH + 0.025;
+      snowRoof.position.y = wallH + 0.07;
       snowRoof.renderOrder = 2;
       A.group.add(snowRoof);
+      // 檐口与屋脊压出雪檐，积雪才有厚度
+      addBox(A.group, WEATHER_SNOW_MAT, W + overX * 2 + 0.1, 0.14, 0.22, -W / 2, wallH + 0.06, zf - 0.07);
+      addBox(A.group, WEATHER_SNOW_MAT, W + overX * 2 + 0.1, 0.14, 0.22, -W / 2, wallH + 0.06, zb + 0.07);
+      addBox(A.group, WEATHER_SNOW_MAT, W + overX * 2, 0.12, 0.4, -W / 2, wallH + rise + 0.02, zr);
 
       // 山墙三角
       var gableMat = matStd(plan.wallColor, 0.95);
@@ -3846,6 +3871,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addBox(A.group, mTrim, W + 0.5, 0.24, D + 0.5, -W / 2, wallH + 0.1, -D / 2);
       addBox(A.group, mTrim, W - inset * 2 + 0.4, 0.1, D - inset * 2 + 0.4,
         -W / 2, wallH + mh + 0.12, -D / 2);
+      addWeatherTop(A.group, -W / 2, wallH + mh + 0.17, -D / 2, W - inset * 2 + 0.2, D - inset * 2 + 0.2);
       // 屋顶角饰已移除：背面角饰会从正面屋檐上方露出一截，看起来像悬空部件
     }
 
@@ -4422,6 +4448,27 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     new THREE.MeshStandardMaterial({ color: 0x3a2a26, roughness: 0.95 })
   ];
   var MAT_SIGN_RED = new THREE.MeshStandardMaterial({ color: 0xb4473f, roughness: 0.7 });
+
+  // 雨天行人撑开的伞
+  var UMBRELLA_MATS = [0x2f3f4a, 0x8a3f38, 0x3f5a48, 0x5a4a6a, 0x2a2a2c].map(function (c) {
+    return new THREE.MeshStandardMaterial({ color: c, roughness: 0.62, metalness: 0, side: THREE.DoubleSide });
+  });
+  var UMBRELLA_POLE = new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.6 });
+  function makeUmbrella(r) {
+    var g = new THREE.Group();
+    var canopy = new THREE.Mesh(GEO.cone, UMBRELLA_MATS[Math.floor(r() * UMBRELLA_MATS.length) % UMBRELLA_MATS.length]);
+    canopy.scale.set(0.62, 0.2, 0.62);
+    canopy.position.set(0.1, 1.98, 0.05);
+    g.add(canopy);
+    var pole = new THREE.Mesh(GEO.cyl6, UMBRELLA_POLE);
+    pole.scale.set(0.012, 0.9, 0.012);
+    pole.position.set(0.2, 1.55, 0.08);
+    pole.rotation.z = 0.2;
+    g.add(pole);
+    g.userData = { canopy: canopy };
+    g.visible = false;
+    return g;
+  }
 
   /* ---------------------------------------------------------------- 后街地面与街区材质 */
 
@@ -5107,7 +5154,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     beam.position.set(d.front + d.beamX * 0.5, 0.06, 0);
     beam.renderOrder = 2;
     grp.add(beam);
-    addBox(grp, WEATHER_SNOW_MAT, d.roofW, 0.05, d.roofD, 0, d.roofY, 0);
+    addBox(grp, WEATHER_SNOW_MAT, d.roofW, 0.1, d.roofD, 0, d.roofY + 0.04, 0);
     var sprays = [];
     [-1, 1].forEach(function (side) {
       var sp = new THREE.Sprite(moverSprayMat);
@@ -5207,8 +5254,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       T.group.visible = true;
     }
     var R = 4.4;
+    var slow = WEATHER.slow === undefined ? 1 : WEATHER.slow;
     if (T.state === 'approach') {
-      T.x += 8.4 * dt;
+      T.x += 8.4 * dt * slow;
       T.z = 8.0;
       T.angle = 0;
       if (T.x >= T.turnX - R) {
@@ -5217,7 +5265,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         T.theta = Math.PI / 2;
       }
     } else if (T.state === 'turn') {
-      T.theta = Math.max(0, T.theta - (7.0 / R) * dt);
+      T.theta = Math.max(0, T.theta - (7.0 / R) * dt * slow);
       var cx = T.turnX - R, cz = 8.0 - R;
       T.x = cx + Math.cos(T.theta) * R;
       T.z = cz + Math.sin(T.theta) * R;
@@ -5227,7 +5275,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         T.angle = Math.PI / 2;
       }
     } else if (T.state === 'exit') {
-      T.z -= 8.0 * dt;
+      T.z -= 8.0 * dt * slow;
       if (T.z < -34) {
         T.state = 'wait';
         T.group.visible = false;
@@ -5245,10 +5293,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (!movers.length) return;
     var t = now * 0.001;
     var dts = dt || 0.016;
+    var slow = WEATHER.slow === undefined ? 1 : WEATHER.slow;
     for (var i = 0; i < movers.length; i++) {
       var m = movers[i];
       var span = 160;
-      var raw = ((m.off + t * m.speed * m.dir) % span + span) % span;
+      // 里程按帧累加，雨雪雾风天整体放慢
+      m.off += m.speed * m.dir * dts * slow;
+      var raw = ((m.off % span) + span) % span;
       m.group.position.x = rideX + raw - 40;
       m.group.position.z = m.z;
       // 雨雪天车轮水雾，随时间轻轻起伏
@@ -5339,12 +5390,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     x.fillStyle = '#f2f7fb';
     x.fillRect(0, 0, w, h);
     for (var i = 0; i < 50; i++) {
+      var ex = Math.random() * w, ey = Math.random() * h;
+      var erx = 8 + Math.random() * 26, ery = 5 + Math.random() * 16, erot = Math.random() * 3;
       x.globalCompositeOperation = 'destination-out';
       x.fillStyle = 'rgba(0,0,0,' + (0.06 + Math.random() * 0.16).toFixed(3) + ')';
-      x.beginPath();
-      x.ellipse(Math.random() * w, Math.random() * h,
-        8 + Math.random() * 26, 5 + Math.random() * 16, Math.random() * 3, 0, Math.PI * 2);
-      x.fill();
+      // 贴图四周各画一遍，保证平铺后没有接缝
+      for (var ox = -1; ox <= 1; ox++) {
+        for (var oy = -1; oy <= 1; oy++) {
+          x.beginPath();
+          x.ellipse(ex + ox * w, ey + oy * h, erx, ery, erot, 0, Math.PI * 2);
+          x.fill();
+        }
+      }
     }
     x.globalCompositeOperation = 'source-over';
     for (var j = 0; j < 190; j++) {
@@ -5358,24 +5415,53 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var WX_LEAF_GROUND_TEX = wxTexture(256, 256, function (x, w, h) {
     var cols = ['#c2824a', '#a85e38', '#d0a05c', '#8a663a', '#9c4f38'];
     for (var i = 0; i < 140; i++) {
-      x.save();
-      x.translate(Math.random() * w, Math.random() * h);
-      x.rotate(Math.random() * Math.PI * 2);
-      x.globalAlpha = 0.5 + Math.random() * 0.45;
+      var lx = Math.random() * w, ly = Math.random() * h, lr = Math.random() * Math.PI * 2;
+      var lrx = 3 + Math.random() * 5, lry = 1.4 + Math.random() * 2.2;
+      var la = 0.5 + Math.random() * 0.45;
       x.fillStyle = cols[i % cols.length];
-      x.beginPath();
-      x.ellipse(0, 0, 3 + Math.random() * 5, 1.4 + Math.random() * 2.2, 0, 0, Math.PI * 2);
-      x.fill();
-      x.restore();
+      for (var ox = -1; ox <= 1; ox++) {
+        for (var oy = -1; oy <= 1; oy++) {
+          x.save();
+          x.translate(lx + ox * w, ly + oy * h);
+          x.rotate(lr);
+          x.globalAlpha = la;
+          x.beginPath();
+          x.ellipse(0, 0, lrx, lry, 0, 0, Math.PI * 2);
+          x.fill();
+          x.restore();
+        }
+      }
     }
     x.globalAlpha = 1;
   });
   WX_LEAF_GROUND_TEX.wrapS = WX_LEAF_GROUND_TEX.wrapT = THREE.RepeatWrapping;
   WX_LEAF_GROUND_TEX.repeat.set(30, 8);
 
+  // 雪天路面车辙：两道压实的深色轮印
+  var WX_TRACK_TEX = wxTexture(64, 64, function (x, w, h) {
+    x.clearRect(0, 0, w, h);
+    [9, 55].forEach(function (cy) {
+      var g = x.createLinearGradient(0, cy - 7, 0, cy + 7);
+      g.addColorStop(0, 'rgba(255,255,255,0)');
+      g.addColorStop(0.32, 'rgba(255,255,255,0.9)');
+      g.addColorStop(0.68, 'rgba(255,255,255,0.9)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = g;
+      x.fillRect(0, cy - 7, w, 14);
+    });
+    x.globalCompositeOperation = 'destination-out';
+    for (var k = 0; k < 7; k++) {
+      x.fillStyle = 'rgba(0,0,0,0.22)';
+      x.fillRect(Math.random() * w, 0, 2 + Math.random() * 5, h);
+    }
+    x.globalCompositeOperation = 'source-over';
+  });
+  WX_TRACK_TEX.wrapS = THREE.RepeatWrapping;
+  WX_TRACK_TEX.repeat.set(STREET_LEN / 7, 1);
+
   var WEATHER_SNOW_MAT = new THREE.MeshStandardMaterial({
     color: 0xf2f7fb, roughness: 0.92, metalness: 0,
-    transparent: true, opacity: 0, depthWrite: false
+    transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide
   });
   WEATHER_SNOW_MAT.visible = false;
 
@@ -5392,7 +5478,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   });
   var snowGround = new THREE.Mesh(new THREE.PlaneGeometry(280, 76), snowGroundMat);
   snowGround.rotation.x = -Math.PI / 2;
-  snowGround.position.set(0, 0.076, 7);
+  snowGround.position.set(0, 0.1, 7);
   snowGround.renderOrder = 2;
   scene.add(snowGround);
 
@@ -5405,6 +5491,29 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   leafGround.position.set(0, 0.071, 7);
   leafGround.renderOrder = 3;
   scene.add(leafGround);
+
+  // 路面被车轮压实的雪：比人行道上的雪更灰
+  var roadSlushMat = new THREE.MeshStandardMaterial({
+    color: 0x8e9aa3, roughness: 0.9, metalness: 0,
+    transparent: true, opacity: 0, depthWrite: false
+  });
+  var roadSlush = new THREE.Mesh(new THREE.PlaneGeometry(STREET_LEN, 18.6), roadSlushMat);
+  roadSlush.rotation.x = -Math.PI / 2;
+  roadSlush.position.set(0, 0.103, 12.75);
+  roadSlush.renderOrder = 3;
+  scene.add(roadSlush);
+
+  // 各条车道上的车辙（世界坐标固定，不随镜头移动）
+  var trackMat = new THREE.MeshBasicMaterial({
+    map: WX_TRACK_TEX, color: 0x7d8993, transparent: true, opacity: 0, depthWrite: false
+  });
+  [8.0, 10.35, 15.15, 19.35].forEach(function (lz) {
+    var tm = new THREE.Mesh(new THREE.PlaneGeometry(STREET_LEN, 2.3), trackMat);
+    tm.rotation.x = -Math.PI / 2;
+    tm.position.set(0, 0.107, lz);
+    tm.renderOrder = 4;
+    scene.add(tm);
+  });
 
   // 水洼
   var puddleMat = new THREE.MeshBasicMaterial({
@@ -5437,8 +5546,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     sr.renderOrder = 5;
     scene.add(sr);
     splashRings.push({
-      mesh: sr, ox: -12 + Math.random() * 82, z: 3.8 + Math.random() * 18.6,
-      phase: Math.random(), speed: 0.65 + Math.random() * 0.7, base: 0.35 + Math.random() * 0.5
+      mesh: sr, wx: rideX - 12 + Math.random() * 82, z: 3.8 + Math.random() * 18.6,
+      phase: Math.random(), speed: 0.65 + Math.random() * 0.7, base: 0.35 + Math.random() * 0.5,
+      lastK: 0
     });
   }
 
@@ -5529,13 +5639,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var fogSprites = [];
   for (var fi = 0; fi < 8; fi++) {
     var fsp = new THREE.Sprite(fogMat);
-    var fsx = -26 + Math.random() * 74;
+    var fsx = rideX - 26 + Math.random() * 74;
     var fsy = 1.2 + Math.random() * 5.4;
     var fsz = 3 + Math.random() * 20;
     fsp.position.set(fsx, fsy, fsz);
     var fsc = 20 + Math.random() * 24;
     fsp.scale.set(fsc, fsc * 0.36, 1);
-    fsp.userData = { bx: fsx, by: fsy, phase: Math.random() * 6.28, sway: 2 + Math.random() * 4 };
+    fsp.userData = { wx: fsx, by: fsy, phase: Math.random() * 6.28, sway: 2 + Math.random() * 4 };
     fogGroup.add(fsp);
     fogSprites.push(fsp);
   }
@@ -5638,6 +5748,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var w = WEATHER.w;
     var t = now * 0.001;
     var isDusk = TIME.mode === 'dusk';
+    // 镜头前移量：粒子按世界坐标下落，不跟着镜头“滑行”
+    var dRide = 0;
+    if (WEATHER.lastRideX !== undefined) {
+      dRide = rideX - WEATHER.lastRideX;
+      if (Math.abs(dRide) > 30) dRide = 0;
+    }
+    WEATHER.lastRideX = rideX;
+    // 雨雪雾风天车辆放慢
+    WEATHER.slow = 1 - 0.28 * w.snow - 0.14 * w.rain - 0.08 * w.fog - 0.05 * w.wind;
 
     rainMat.opacity = 0.65 * w.rain;
     rain.visible = w.rain > 0.02;
@@ -5658,13 +5777,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       for (var i = 0; i < rainCount; i++) {
         var iy = i * 3 + 1;
         rp[iy] -= (13 + (i % 9) * 1.1) * dt * 1.7;
-        rp[i * 3] -= 2.6 * dt;
+        rp[i * 3] -= 2.6 * dt + dRide;
         if (rp[iy] < 0.05) {
           rp[iy] = 12 + Math.random() * 6;
           rp[i * 3] = -42 + Math.random() * 84;
           rp[i * 3 + 2] = -2 + Math.random() * 27;
         } else if (rp[i * 3] < -42) {
           rp[i * 3] += 84;
+        } else if (rp[i * 3] > 42) {
+          rp[i * 3] -= 84;
         }
       }
       rainGeo.attributes.position.needsUpdate = true;
@@ -5675,12 +5796,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       for (var s = 0; s < snowCount; s++) {
         var sy = s * 3 + 1;
         sp[sy] -= (0.55 + (s % 5) * 0.13) * dt * 1.15;
-        sp[s * 3] += Math.sin(t * 0.7 + s * 0.7) * 0.32 * dt;
+        sp[s * 3] += Math.sin(t * 0.7 + s * 0.7) * 0.32 * dt - dRide;
         sp[s * 3 + 2] += Math.cos(t * 0.5 + s * 0.4) * 0.2 * dt;
         if (sp[sy] < 0.08) {
           sp[sy] = 9 + Math.random() * 6;
           sp[s * 3] = -38 + Math.random() * 76;
           sp[s * 3 + 2] = -1 + Math.random() * 25;
+        } else if (sp[s * 3] < -38) {
+          sp[s * 3] += 76;
+        } else if (sp[s * 3] > 38) {
+          sp[s * 3] -= 76;
         }
       }
       snowGeo.attributes.position.needsUpdate = true;
@@ -5692,12 +5817,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       for (var l = 0; l < leafCount; l++) {
         var ly = l * 3 + 1;
         lp[ly] -= (0.28 + (l % 4) * 0.12) * dt * 1.1;
-        lp[l * 3] += ldrift * dt;
+        lp[l * 3] += ldrift * dt - dRide;
         lp[l * 3 + 2] += Math.sin(t * 0.9 + l) * 0.55 * dt;
-        if (lp[ly] < 0.05 || lp[l * 3] > 38) {
+        if (lp[ly] < 0.05) {
           lp[ly] = 3.5 + Math.random() * 5.5;
           lp[l * 3] = -38 + Math.random() * 60;
           lp[l * 3 + 2] = -1 + Math.random() * 24;
+        } else if (lp[l * 3] > 38) {
+          lp[l * 3] -= 76;
+        } else if (lp[l * 3] < -38) {
+          lp[l * 3] += 76;
         }
       }
       leafGeo.attributes.position.needsUpdate = true;
@@ -5706,27 +5835,37 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (w.wind > 0.01) {
       var dp = dustGeo.attributes.position.array;
       for (var dd = 0; dd < dustCount; dd++) {
-        dp[dd * 3] += (2.6 + w.wind * 10) * dt;
+        dp[dd * 3] += (2.6 + w.wind * 10) * dt - dRide;
         dp[dd * 3 + 1] += Math.sin(t * 1.3 + dd) * 0.2 * dt;
         if (dp[dd * 3] > 40) {
-          dp[dd * 3] = -40;
+          dp[dd * 3] -= 80;
           dp[dd * 3 + 1] = 0.15 + Math.random() * 2.3;
           dp[dd * 3 + 2] = -1 + Math.random() * 26;
+        } else if (dp[dd * 3] < -40) {
+          dp[dd * 3] += 80;
         }
       }
       dustGeo.attributes.position.needsUpdate = true;
     }
 
-    // 地面积雪 / 落叶 / 水洼
-    snowGround.position.x = rideX + 25;
-    leafGround.position.x = rideX + 25;
+    // 地面积雪 / 落叶 / 水洼：雪地与落叶层按贴图平铺周期取整移动，相对地面静止
+    var snowTile = 280 / 9, leafTile = 280 / 30;
+    snowGround.position.x = Math.round((rideX + 25) / snowTile) * snowTile;
+    leafGround.position.x = Math.round((rideX + 25) / leafTile) * leafTile;
     snowGroundMat.opacity = 0.94 * WEATHER.snowCover;
     snowGround.visible = WEATHER.snowCover > 0.012;
     leafGroundMat.opacity = 0.88 * WEATHER.leafCover;
     leafGround.visible = WEATHER.leafCover > 0.012;
+    roadSlushMat.opacity = 0.26 * WEATHER.snowCover;
+    roadSlush.visible = WEATHER.snowCover > 0.012;
+    trackMat.opacity = 0.42 * WEATHER.snowCover;
+    trackMat.visible = WEATHER.snowCover > 0.012;
+    trackMat.color.setHex(isDusk ? 0x3c444c : 0x7d8993);
 
     puddleMat.opacity = Math.max(0, WEATHER.wet - WEATHER.snowCover * 0.9) * 0.4;
     puddleMat.visible = puddleMat.opacity > 0.012;
+    // 水洼映着天色：白天偏亮，夜里偏暗
+    puddleMat.color.setHex(isDusk ? 0x2a3640 : 0x6e8797);
     if (puddleMat.visible) {
       for (var pu = 0; pu < puddles.length; pu++) {
         var pud = puddles[pu];
@@ -5749,24 +5888,32 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     WEATHER_RIPPLE_MAT.opacity = 0.5 * w.rain;
     WEATHER_RIPPLE_MAT.visible = w.rain > 0.02;
 
-    // 地面雨滴涟漪
+    // 地面雨滴涟漪：每一圈都落在固定位置，结束后在镜头附近换新位置
     if (w.rain > 0.02) {
       for (var srI = 0; srI < splashRings.length; srI++) {
         var sr = splashRings[srI];
         var k = ((t * sr.speed + sr.phase) % 1);
+        if (k < sr.lastK || sr.wx < rideX - 24 || sr.wx > rideX + 96) {
+          sr.wx = rideX - 14 + Math.random() * 104;
+          sr.z = 3.8 + Math.random() * 18.6;
+        }
+        sr.lastK = k;
         var scl = sr.base * (0.35 + k * 1.7);
-        sr.mesh.position.set(rideX + sr.ox, 0.082, sr.z);
+        sr.mesh.position.set(sr.wx, 0.082, sr.z);
         sr.mesh.scale.set(scl, scl, 1);
       }
     }
 
-    // 雾团
-    fogGroup.position.x = rideX + 22;
+    // 雾团：缓慢漂移，落在镜头后方就绕回前方
     fogGroup.visible = w.fog > 0.01;
     fogMat.opacity = 0.16 * w.fog;
     for (var fsi = 0; fsi < fogSprites.length; fsi++) {
       var fsp = fogSprites[fsi];
-      fsp.position.x = fsp.userData.bx + Math.sin(t * 0.07 + fsp.userData.phase) * fsp.userData.sway;
+      fsp.userData.wx += (0.3 + w.wind * 2.2) * dt;
+      if (fsp.userData.wx < rideX - 45 || fsp.userData.wx > rideX + 80) {
+        fsp.userData.wx = rideX - 30 + Math.random() * 100;
+      }
+      fsp.position.x = fsp.userData.wx + Math.sin(t * 0.07 + fsp.userData.phase) * fsp.userData.sway;
       fsp.position.y = fsp.userData.by + Math.sin(t * 0.05 + fsp.userData.phase) * 0.45;
     }
 
@@ -5872,13 +6019,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   // 给水平面叠加天气层：雪天积雪、雨天雨滴涟漪
-  function addWeatherTop(parent, x, y, z, w, d, rx) {
-    var slab = addBox(parent, WEATHER_SNOW_MAT, w, 0.045, d, x, y + 0.025, z);
+  function addWeatherTop(parent, x, y, z, w, d, rx, th) {
+    var hgt = th || 0.1;
+    var slab = addBox(parent, WEATHER_SNOW_MAT, w, hgt, d, x, y + hgt / 2, z);
     if (rx) slab.rotation.x = rx;
     var ring = new THREE.Mesh(GEO.plane, WEATHER_RIPPLE_MAT);
     ring.rotation.x = -Math.PI / 2 + (rx || 0);
     ring.scale.set(w * 0.82, d * 0.82, 1);
-    ring.position.set(x, y + 0.06, z);
+    ring.position.set(x, y + hgt + 0.015, z);
     ring.renderOrder = 4;
     parent.add(ring);
     if (A && A.weatherTops) {
@@ -5895,6 +6043,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addCyl(parent, MAT_FENCE, 0.055, 4.1, x, 2.05, z);
     addBar(parent, MAT_FENCE, new THREE.Vector3(x, 4.05, z), new THREE.Vector3(x + 0.95, 4.1, z + 0.4), 0.045);
     addCyl(parent, MAT_FENCE, 0.3, 0.24, x + 1.0, 4.02, z + 0.42, GEO.cone);
+    addSphere(parent, WEATHER_SNOW_MAT, 0.27, 0.09, 0.27, x + 1.0, 4.13, z + 0.42, GEO.ico);
     var bulbMat = nightMat(matBasic({ color: 0xffe0b0, toneMapped: false }), 0xffe0b0, 0x5f5f5f);
     var bulbMesh = addSphere(parent, bulbMat, 0.12, 0.12, 0.12, x + 1.0, 3.87, z + 0.42);
     var glow = nightSprite(addSprite(parent, sharedLampGlow, x + 1.0, 3.9, z + 0.42, 3.2));
@@ -5923,7 +6072,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addSphere(crown, sharedLeaf, 0.7 * s, 0.65 * s, 0.7 * s, 0.62 * s, 3.25 * s, 0.15 * s, GEO.ico).castShadow = true;
     addSphere(crown, sharedLeaf, 0.58 * s, 0.6 * s, 0.58 * s, -0.55 * s, 3.1 * s, -0.2 * s, GEO.ico).castShadow = true;
     // 雪天树冠顶部积雪
-    addSphere(crown, WEATHER_SNOW_MAT, 0.98 * s, 0.12 * s, 0.9 * s, 0, 3.56 * s, 0, GEO.ico);
+    addSphere(crown, WEATHER_SNOW_MAT, 0.98 * s, 0.2 * s, 0.9 * s, 0, 3.62 * s, 0, GEO.ico);
+    addSphere(crown, WEATHER_SNOW_MAT, 0.66 * s, 0.13 * s, 0.64 * s, 0.62 * s, 3.84 * s, 0.15 * s, GEO.ico);
+    addSphere(crown, WEATHER_SNOW_MAT, 0.55 * s, 0.12 * s, 0.55 * s, -0.55 * s, 3.62 * s, -0.2 * s, GEO.ico);
     if (A && A.sway) {
       A.sway.push({ obj: crown, phase: Math.random() * 6.28, speed: 0.7 + Math.random() * 0.5, amp: 0.02 });
     }
@@ -6251,6 +6402,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var bulbs = [], glows = [];
     [-0.85, 0.85].forEach(function (ox) {
       addCyl(parent, MAT_FENCE, 0.22, 0.18, x + ox, 4.0, z, GEO.cone);
+      addSphere(parent, WEATHER_SNOW_MAT, 0.2, 0.08, 0.2, x + ox, 4.08, z, GEO.ico);
       var bulb = nightMat(matBasic({ color: 0xffe0b0, toneMapped: false }), 0xffe0b0, 0x5f5f5f);
       bulbs.push(addSphere(parent, bulb, 0.09, 0.09, 0.09, x + ox, 3.92, z));
       glows.push(nightSprite(addSprite(parent, sharedLampGlow, x + ox, 3.94, z, 2.7)));
@@ -6290,6 +6442,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var w = b - a;
       if (w > 0.25) {
         addBox(A.group, MAT_HEDGE, w, 0.58, 0.42, (a + b) / 2, 0.29, z + 0.02);
+        addBox(A.group, WEATHER_SNOW_MAT, w, 0.07, 0.44, (a + b) / 2, 0.615, z + 0.02);
         addBox(A.group, MAT_FENCE, w, 0.04, 0.04, (a + b) / 2, 0.76, z + 0.02);
       }
     });
@@ -6298,6 +6451,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (s > 0.6) {
       addBox(A.group, MAT_HEDGE, 0.32, 0.52, s - 0.1, -MODULE + 0.16, 0.26, s / 2);
       addBox(A.group, MAT_HEDGE, 0.32, 0.52, s - 0.1, -0.16, 0.26, s / 2);
+      addBox(A.group, WEATHER_SNOW_MAT, 0.34, 0.07, s - 0.1, -MODULE + 0.16, 0.555, s / 2);
+      addBox(A.group, WEATHER_SNOW_MAT, 0.34, 0.07, s - 0.1, -0.16, 0.555, s / 2);
     }
   }
 
@@ -6542,6 +6697,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var walk = addBox(A.group, MAT_WALK, MODULE, 0.16, 3.5, -MODULE / 2, -0.08, s + 1.75);
     walk.receiveShadow = true;
     addBox(A.group, MAT_CURB, MODULE, 0.17, 0.22, -MODULE / 2, -0.075, s + 3.58).receiveShadow = true;
+    // 路缘上的积雪与路边雪堆，让地面雪也有厚度
+    var snowR = rng(plan.seed + '|snowbank');
+    addBox(A.group, WEATHER_SNOW_MAT, MODULE, 0.14, 0.34, -MODULE / 2, 0.08, s + 3.58);
+    for (var sbi = 0; sbi < 3; sbi++) {
+      addSphere(A.group, WEATHER_SNOW_MAT,
+        0.42 + snowR() * 0.4, 0.15 + snowR() * 0.12, 0.28 + snowR() * 0.2,
+        -MODULE * (0.18 + 0.3 * sbi) + (snowR() - 0.5) * 2.2, 0.05, s + 3.22 + snowR() * 0.3, GEO.ico);
+    }
 
     if (plan.type === 'garden') {
       buildGarden(plan);
@@ -6614,6 +6777,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       mesh.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
       mesh.scale.setScalar(opts.scale || r.range(0.93, 1.03));
       A.dayGroup.add(mesh);
+      var umb = makeUmbrella(r);
+      mesh.add(umb);
+      A.umbrellas.push(umb);
       A.walkers.push({
         mesh: mesh, x0: x0, x1: x1, dir: dir, baseY: baseY || 0,
         span: span, phase: phase,
@@ -6634,6 +6800,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       mesh.position.set(startInside ? doorX : vx, 0, startInside ? -0.35 : 1.25);
       mesh.rotation.y = startInside ? Math.PI : (side > 0 ? -Math.PI / 2 : Math.PI / 2);
       A.dayGroup.add(mesh);
+      var umb = makeUmbrella(r);
+      mesh.add(umb);
+      A.umbrellas.push(umb);
       A.visitors.push({
         mesh: mesh, doorX: doorX,
         state: startInside ? 'inside' : 'stroll',
@@ -6657,6 +6826,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       mesh.position.set(startInside ? busX - 0.9 : rx, 0, startInside ? 3.78 : 2.55);
       mesh.rotation.y = startInside ? Math.PI : Math.PI / 2;
       A.dayGroup.add(mesh);
+      var umb = makeUmbrella(r);
+      mesh.add(umb);
+      A.umbrellas.push(umb);
       A.transit.push({
         mesh: mesh, busX: busX,
         state: startInside ? 'inside' : 'stroll',
@@ -6693,6 +6865,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var vendor = lifeMesh(plist);
       vendor.position.set(x + 0.35, 0, z - 1.05);
       A.dayGroup.add(vendor);
+      var vUmb = makeUmbrella(r);
+      vendor.add(vUmb);
+      A.umbrellas.push(vUmb);
       if (kind === 'noodle') {
         for (var s = 0; s < 3; s++) {
           var sp = new THREE.Sprite(STEAM_MAT);
@@ -6714,7 +6889,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       car.position.set(x, y === undefined ? -0.145 : y, z);
       if (ry) car.rotation.y = ry;
       var pvd = vehicleDims(k);
-      addBox(car, WEATHER_SNOW_MAT, pvd.roofW * 0.9, 0.05, pvd.roofD * 0.9, 0, pvd.roofY, 0);
+      addBox(car, WEATHER_SNOW_MAT, pvd.roofW * 0.9, 0.1, pvd.roofD * 0.9, 0, pvd.roofY + 0.04, 0);
       A.group.add(car);
     }
 
@@ -6928,11 +7103,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     CITY.dark.color.setHex(c.cityDark);
     CITY.lit.color.setHex(c.cityLit);
     CITY.lit.emissiveIntensity = c.cityEmis * (1 + fogW * 0.45 + rainW * 0.2);
-    if (isDusk && CITY.lit.map !== CITY.winTex) {
-      CITY.lit.map = CITY.winTex;
-      CITY.lit.needsUpdate = true;
-    } else if (!isDusk && CITY.lit.map) {
-      CITY.lit.map = null;
+    var cityMap = isDusk ? CITY.winTex : CITY.facadeTex;
+    if (CITY.lit.map !== cityMap) {
+      CITY.lit.map = cityMap;
       CITY.lit.needsUpdate = true;
     }
     if (CITY.glowMat) CITY.glowMat.opacity = c.cityGlow * (1 + fogW * 0.5);
@@ -7050,17 +7223,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       lookY = 7.3;
       baseFov = 50;
     } else if (camera.aspect < 0.8) {
-      camZ = 25.0;
-      camY = 3.8;
-      lookAhead = 11.0;
-      lookY = 5.6;
-      baseFov = 60;
+      camZ = 27.6;
+      camY = 4.2;
+      lookAhead = 12.0;
+      lookY = 5.8;
+      baseFov = 58;
     } else {
-      camZ = 22.6;
-      camY = 3.7;
-      lookAhead = 13.0;
+      camZ = 25.8;
+      camY = 4.1;
+      lookAhead = 13.5;
       lookY = 5.9;
-      baseFov = 49;
+      baseFov = 46;
     }
     camera.fov = clamp(baseFov + fovOffset, 34, 64);
     camera.updateProjectionMatrix();
@@ -7215,6 +7388,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           top.ring.scale.set(top.w * 0.8 * sc, top.d * 0.8 * sc, 1);
         } else {
           top.ring.visible = false;
+        }
+      }
+    }
+
+    // 雨天行人撑伞，雪天收起
+    if (a.umbrellas && a.umbrellas.length) {
+      var uk = Math.max(0, Math.min(1, (wxw.rain - 0.12) / 0.3));
+      for (var ui = 0; ui < a.umbrellas.length; ui++) {
+        var umb = a.umbrellas[ui];
+        umb.visible = uk > 0.02;
+        if (umb.visible) {
+          var us = 0.25 + 0.75 * uk;
+          umb.userData.canopy.scale.set(0.62 * us, 0.2, 0.62 * us);
         }
       }
     }
