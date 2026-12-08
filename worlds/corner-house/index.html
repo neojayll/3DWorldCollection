@@ -1203,7 +1203,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var MAT_LAWN = new THREE.MeshStandardMaterial({ color: 0x5a7650, roughness: 1 });
   var MAT_LAWN_DARK = new THREE.MeshStandardMaterial({ color: 0x465c40, roughness: 1 });
   var MAT_HEDGE = new THREE.MeshStandardMaterial({ color: 0x34523e, roughness: 1 });
-  var MAT_FENCE = new THREE.MeshStandardMaterial({ color: 0x26282a, roughness: 0.7, metalness: 0.25 });
+  var MAT_FENCE = noSnowy(new THREE.MeshStandardMaterial({ color: 0x26282a, roughness: 0.7, metalness: 0.25 }));
   var MAT_PATH = new THREE.MeshStandardMaterial({ color: 0x8b7d6b, roughness: 0.95 });
   var MAT_STONE_WALL = new THREE.MeshStandardMaterial({ color: 0x6f6258, roughness: 0.96 });
   var MAT_WATER = new THREE.MeshStandardMaterial({ color: 0x2b3542, roughness: 0.14, metalness: 0.4 });
@@ -3978,7 +3978,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         map: GLOW, color: 0xffb070, transparent: true, opacity: 0.2,
         blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false
       });
-      var wireMat = mDark;
+      var wireMat = noSnowy(mDark.clone());
       var N = 9, prev = null;
       for (var si = 0; si <= N; si++) {
         var f = si / N;
@@ -5173,8 +5173,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       grp.add(new THREE.Mesh(geo, LIFE_MAT));
       addWindowMeshes(grp, win, false);
       var sprays = addVehicleRig(grp, sp.kind);
-      var snowCap = buildSnowCap(grp, null);
-      if (snowCap) { grp.add(snowCap.mesh); snowCaps.push(snowCap); }
       grp.position.set(0, 0, sp.z);
       if (sp.dir < 0) grp.rotation.y = Math.PI;
       scene.add(grp);
@@ -5201,8 +5199,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     signal.scale.set(0.6, 0.6, 1);
     signal.position.set(2.16, 0.82, -0.78);
     grp.add(signal);
-    var tCap = buildSnowCap(grp, null);
-    if (tCap) { grp.add(tCap.mesh); snowCaps.push(tCap); }
     grp.visible = false;
     scene.add(grp);
     turner = {
@@ -5492,6 +5488,41 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var SNOW_CELL = 0.3;
   var SNOW_HIDE = 0.03;
   var SNOW_EDGE = [0, 0.38, 0.6, 0.85, 1];
+
+  // 物体表面的雪：给所有标准材质注入“朝上的面落雪”（参考落雪小院的做法）——
+  // 按世界法线朝上程度 + 噪声决定哪里有雪，边缘是软过渡，随 uSnowAmt 逐渐盖满；
+  // 地面（高度 < 0.3m）交给下面的顶面高度场雪层，那里才有遮挡判断。
+  var SNOW_U = {
+    uSnowLo: { value: 0.3 }, uSnowHi: { value: 0.72 }, uSnowAmt: { value: 0 },
+    uSnowCol: { value: new THREE.Color(0xeef2f8) }
+  };
+  var SNOW_GLSL_NOISE = [
+    'float sHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    'float sNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+    '  return mix(mix(sHash(i), sHash(i + vec2(1.0, 0.0)), f.x), mix(sHash(i + vec2(0.0, 1.0)), sHash(i + vec2(1.0, 1.0)), f.x), f.y); }'
+  ].join('\n');
+  // 栏杆、灯串电线这类细线不积雪（否则整条街都是白线）
+  function noSnowy(mat) {
+    mat.onBeforeCompile = function () {};
+    return mat;
+  }
+  THREE.MeshStandardMaterial.prototype.onBeforeCompile = function (shader) {
+    Object.assign(shader.uniforms, SNOW_U);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vSnowPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowPos;\nuniform float uSnowLo;\nuniform float uSnowHi;\nuniform float uSnowAmt;\nuniform vec3 uSnowCol;\n' + SNOW_GLSL_NOISE)
+      .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n' +
+        '  {\n' +
+        '    vec3 sWN = inverseTransformDirection(normal, viewMatrix);\n' +
+        '    float sN = sNoise(vSnowPos.xz * 3.1 + vSnowPos.y * 2.3) * 0.6 + sNoise(vSnowPos.xz * 9.7) * 0.4;\n' +
+        '    float sAmt = smoothstep(uSnowLo, uSnowHi, sWN.y + (sN - 0.5) * 0.5) * uSnowAmt;\n' +
+        '    sAmt *= smoothstep(0.22, 0.34, vSnowPos.y);\n' +
+        '    diffuseColor.rgb = mix(diffuseColor.rgb, uSnowCol, sAmt);\n' +
+        '    roughnessFactor = mix(roughnessFactor, 0.84, sAmt);\n' +
+        '  }');
+  };
   var snowCaps = [];
   var snowCapK = -1;
 
@@ -5503,6 +5534,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function buildSnowCap(root, skipRoot, opts) {
     opts = opts || {};
     var minY = opts.minY === undefined ? SNOW_MIN_Y : opts.minY;
+    var maxY = opts.maxY === undefined ? 1e9 : opts.maxY;
     var groundY = opts.groundY;
     root.updateMatrixWorld(true);
     var tris = [], triOk = [], triGrp = [], groups = [];
@@ -5658,7 +5690,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           ii = ci + di; jj = cj + dj;
           if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
           kq = jj * nx + ii;
-          if (H[kq] < minY || !OK[kq]) continue;
+          if (H[kq] < minY || !OK[kq] || H[kq] > maxY) continue;
           if (Math.abs(H[kq] - hc) > 0.9) continue;
           sum += H[kq]; cnt++;
         }
@@ -5680,12 +5712,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     function cellOpen(i, j, hc) {
       if (i < 0 || j < 0 || i >= nx || j >= nz) return true;
       var kq = j * nx + i;
-      return H[kq] < minY || !OK[kq] || Math.abs(H[kq] - hc) > 0.9;
+      return H[kq] < minY || !OK[kq] || H[kq] > maxY || Math.abs(H[kq] - hc) > 0.9;
     }
     for (var jj2 = 0; jj2 < nz; jj2++) {
       for (var ii2 = 0; ii2 < nx; ii2++) {
         var kc = jj2 * nx + ii2;
-        if (H[kc] < minY || !OK[kc]) continue;
+        if (H[kc] < minY || !OK[kc] || H[kc] > maxY) continue;
         var hc = H[kc];
         var va = vert(ii2, jj2, hc), vb2 = vert(ii2 + 1, jj2, hc);
         var vc2 = vert(ii2 + 1, jj2 + 1, hc), vd = vert(ii2, jj2 + 1, hc);
@@ -5744,6 +5776,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     for (gi = 0; gi < groups.length; gi++) {
       gb = groups[gi];
+      // 物体表面已由材质着色器落雪，这里只给地面高度场用
+      if (opts.maxY !== undefined) break;
       if (!gb.thin || !gb.ok || gb.top < minY || gb.skip) continue;
       var longX = (gb.maxX - gb.minX) >= (gb.maxZ - gb.minZ);
       var l0 = longX ? gb.minX : gb.minZ, l1 = longX ? gb.maxX : gb.maxZ;
@@ -5829,7 +5863,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (!a || lot.building || a.snowCap || a.snowCapTried) continue;
       a.snowCapTried = true;
       var cap = buildSnowCap(a.group, a.dayGroup, {
-        x0: lot.x, x1: lot.x + MODULE, z0: -40, z1: 3.7, minY: -1, groundY: 0
+        x0: lot.x, x1: lot.x + MODULE, z0: -40, z1: 3.7, minY: -1, maxY: 0.3, groundY: 0
       });
       if (cap) {
         a.group.add(cap.mesh);
@@ -6098,24 +6132,78 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   rain.frustumCulled = false;
   scene.add(rain);
 
-  // 雪花
-  var snowCount = 760;
-  var snowGeo = new THREE.BufferGeometry();
-  var snowPos = new Float32Array(snowCount * 3);
-  for (var si2 = 0; si2 < snowCount; si2++) {
-    snowPos[si2 * 3] = -38 + Math.random() * 76;
-    snowPos[si2 * 3 + 1] = Math.random() * 15;
-    snowPos[si2 * 3 + 2] = -1 + Math.random() * 25;
-  }
-  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-  var snowMat = new THREE.PointsMaterial({
-    map: WX_SNOW_TEX, color: 0xffffff, size: 0.14, sizeAttenuation: true,
-    transparent: true, opacity: 0, depthWrite: false, toneMapped: false
-  });
-  var snow = new THREE.Points(snowGeo, snowMat);
-  snow.position.set(0, 0.2, 2);
-  snow.frustumCulled = false;
-  scene.add(snow);
+  // 雪花：GPU 驱动，位置在世界坐标里固定（按盒子回绕到镜头前方），带风偏与摆动
+  var FLAKE_COUNT = 16000;
+  var flakeUniforms = {
+    uTime: { value: 0 },
+    uBox: { value: new THREE.Vector3(84, 26, 60) },
+    uCenter: { value: new THREE.Vector3(0, 9, 0) },
+    uWindOff: { value: new THREE.Vector3() },
+    uPx: { value: 1000 },
+    uFall: { value: 1.15 },
+    uSize: { value: 1.5 },
+    uAlpha: { value: 0 },
+    uCol: { value: new THREE.Color(0.9, 0.92, 0.97) }
+  };
+  var flakes = (function () {
+    var pos = new Float32Array(FLAKE_COUNT * 3), seed = new Float32Array(FLAKE_COUNT * 4);
+    for (var i = 0; i < FLAKE_COUNT; i++) {
+      pos[i * 3] = Math.random(); pos[i * 3 + 1] = Math.random(); pos[i * 3 + 2] = Math.random();
+      seed[i * 4] = Math.random(); seed[i * 4 + 1] = Math.random();
+      seed[i * 4 + 2] = Math.random(); seed[i * 4 + 3] = Math.random();
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aSeed', new THREE.BufferAttribute(seed, 4));
+    var m = new THREE.ShaderMaterial({
+      uniforms: flakeUniforms, transparent: true, depthWrite: false,
+      vertexShader: [
+        'attribute vec4 aSeed;',
+        'uniform float uTime; uniform vec3 uBox; uniform vec3 uCenter; uniform vec3 uWindOff;',
+        'uniform float uPx; uniform float uFall; uniform float uSize; uniform float uAlpha;',
+        'varying float vAlpha; varying float vSoft;',
+        'void main() {',
+        '  vec3 q = position * uBox;',
+        '  q.y -= uTime * uFall * (0.65 + 0.7 * aSeed.x);',
+        '  q.xz += uWindOff.xz * (0.55 + 0.9 * aSeed.y);',
+        '  float ph = aSeed.z * 6.2831853;',
+        '  q.x += sin(uTime * (0.5 + aSeed.w * 0.9) + ph) * 0.28;',
+        '  q.z += cos(uTime * (0.4 + aSeed.x * 0.8) + ph * 1.7) * 0.28;',
+        '  q.y += sin(uTime * 1.3 + ph * 2.3) * 0.05;',
+        '  vec3 w = mod(q - uCenter + uBox * 0.5, uBox) - uBox * 0.5 + uCenter;',
+        '  vec4 mv = viewMatrix * vec4(w, 1.0);',
+        '  gl_Position = projectionMatrix * mv;',
+        '  float dist = -mv.z;',
+        '  float size = (0.012 + 0.036 * pow(aSeed.w, 5.0)) * uSize;',
+        '  float px = size * uPx / max(dist, 0.05);',
+        '  float a = 1.0;',
+        '  if (px < 1.5) { a *= px / 1.5; px = 1.5; }',
+        '  px = min(px, 26.0);',
+        '  gl_PointSize = px;',
+        '  vSoft = clamp((px - 3.0) / 14.0, 0.0, 1.0);',
+        '  vAlpha = uAlpha * a * mix(0.95, 0.36, vSoft) * smoothstep(0.3, 1.2, dist) * (1.0 - smoothstep(uBox.x * 0.36, uBox.x * 0.5, dist));',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uCol; varying float vAlpha; varying float vSoft;',
+        'void main() {',
+        '  float r = length(gl_PointCoord - 0.5) * 2.0;',
+        '  float a = smoothstep(1.0, mix(0.75, 0.1, vSoft), r) * vAlpha;',
+        '  if (a < 0.004) discard;',
+        '  gl_FragColor = vec4(uCol, a);',
+        '  #include <tonemapping_fragment>',
+        '  #include <colorspace_fragment>',
+        '}'
+      ].join('\n')
+    });
+    var pts = new THREE.Points(g, m);
+    pts.frustumCulled = false;
+    pts.renderOrder = 5;
+    pts.visible = false;
+    scene.add(pts);
+    return pts;
+  })();
+  var _snowV2 = new THREE.Vector2();
 
   // 落叶
   var leafCount = 120;
@@ -6289,15 +6377,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     rainMat.opacity = 0.65 * w.rain;
     rain.visible = w.rain > 0.02;
-    snowMat.opacity = 0.92 * w.snow;
-    snow.visible = w.snow > 0.02;
+    flakes.visible = w.snow > 0.02;
+    flakeUniforms.uAlpha.value = 0.95 * w.snow;
+    flakeUniforms.uTime.value = t;
+    flakeUniforms.uWindOff.value.x += (0.5 + w.wind * 5) * dt;
+    flakeUniforms.uWindOff.value.z += 0.2 * dt;
+    flakeUniforms.uCenter.value.set(rideX + 26, 9, 9);
+    flakeUniforms.uCol.value.setHex(isDusk ? 0x8f8aa0 : 0xe8eef8);
+    flakeUniforms.uPx.value = renderer.getDrawingBufferSize(_snowV2).y / (2 * Math.tan(camera.fov * Math.PI / 360));
+    SNOW_U.uSnowAmt.value = Math.max(0, Math.min(1, (WEATHER.snowCover - 0.04) / 0.86));
     leafMat.opacity = 0.95 * w.leaves;
     leafPts.visible = w.leaves > 0.02;
     dustMat.opacity = 0.34 * w.wind;
     dust.visible = w.wind > 0.02;
 
     rain.position.x = rideX + 30;
-    snow.position.x = rideX + 30;
     leafPts.position.x = rideX + 30;
     dust.position.x = rideX + 30;
 
@@ -6318,26 +6412,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         }
       }
       rainGeo.attributes.position.needsUpdate = true;
-    }
-
-    if (w.snow > 0.01) {
-      var sp = snowGeo.attributes.position.array;
-      for (var s = 0; s < snowCount; s++) {
-        var sy = s * 3 + 1;
-        sp[sy] -= (0.55 + (s % 5) * 0.13) * dt * 1.15;
-        sp[s * 3] += Math.sin(t * 0.7 + s * 0.7) * 0.32 * dt - dRide;
-        sp[s * 3 + 2] += Math.cos(t * 0.5 + s * 0.4) * 0.2 * dt;
-        if (sp[sy] < 0.08) {
-          sp[sy] = 9 + Math.random() * 6;
-          sp[s * 3] = -38 + Math.random() * 76;
-          sp[s * 3 + 2] = -1 + Math.random() * 25;
-        } else if (sp[s * 3] < -38) {
-          sp[s * 3] += 76;
-        } else if (sp[s * 3] > 38) {
-          sp[s * 3] -= 76;
-        }
-      }
-      snowGeo.attributes.position.needsUpdate = true;
     }
 
     if (w.leaves > 0.01) {
