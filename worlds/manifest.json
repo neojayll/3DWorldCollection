@@ -80,6 +80,16 @@
       "cover": "worlds/corner-house/preview.jpg",
       "tags": ["三排街景", "自助洗衣", "双时段"],
       "added": "2026-11"
+    },
+    {
+      "id": "snowfall-yard",
+      "name": "落雪小院",
+      "nameEn": "Snowfall Yard",
+      "description": "雪落满小院，狐狸踩出脚印，雪球滚过，雪堆不时从枝头与屋檐滑落。",
+      "entry": "worlds/snowfall-yard/index.html",
+      "cover": "worlds/snowfall-yard/preview.jpg",
+      "tags": ["雪景", "物理", "可交互"],
+      "added": "2026-12"
     }
   ]
 }
