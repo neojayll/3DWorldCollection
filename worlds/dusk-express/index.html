@@ -490,7 +490,7 @@
 </style>
 </head>
 <body>
-  <canvas id="scene" aria-label="星夜里，一列亮着暖橙车窗的低多边形蒸汽火车时而驶上高架桥、时而贴着地面的路堤，穿过河谷、平原、山岭、森林、湖泊、海滩与海洋，沿途是零散灯火的村庄、麦田与映着月光的水面"></canvas>
+  <canvas id="scene" aria-label="星夜里，一列亮着暖橙车窗的低多边形蒸汽火车时而驶上高架桥、时而贴着地面的路堤，穿过河谷、平原、山岭、森林、湖泊、海滩、海洋与火山，沿途是零散灯火的村庄、麦田与映着月光的水面"></canvas>
 
   <div class="vignette"></div>
   <div class="grain"></div>
@@ -792,6 +792,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   // normal-weighted snow: upward faces collect snow, walls stay bare
   var groundSnowU = { value: 0 }, stoneSnowU = { value: 0 };
   var snowColU = { value: new THREE.Color('#dfe6f2') };
+  // track snow: the loco's cowcatcher (scene x) plows the blanket off the rails,
+  // the bow wave relaxes when the train stops, and the bore swallows the snow
+  var plowXU = { value: 29 }, plowWaveU = { value: 1 }, tunXU = { value: 10000 }, trackSnowU = { value: 0 };
   // track curvature: a bend fixed in WORLD space at the region boundary. The
   // centreline bows aside ahead of the train and straightens again after it, so
   // the curve is rendered first and then driven through — the scene never warps.
@@ -889,16 +892,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   ].join('\n');
   // snow has real thickness: upward faces inflate along their normal into a soft cap,
   // not just a white tint — the same mask drives the fragment whitening
-  var SNOW_VERT_COMMON = 'uniform float uSnow;';
-  var SNOW_VERT = [
-    '#include <begin_vertex>',
-    'if (uSnow > 0.001) {',
-    '  float sMask = smoothstep(0.25, 0.75, objectNormal.y);',
-    '  transformed += objectNormal * (uSnow * sMask * 0.22);',
-    '}'
-  ].join('\n');
-  var SNOW_FRAG_COMMON = 'uniform float uSnow;\nuniform vec3 uSnowCol;';
-  var SNOW_FRAG = '#include <normal_fragment_begin>\nif (uSnow > 0.001) {\n  diffuseColor.rgb = mix(diffuseColor.rgb, uSnowCol, uSnow * smoothstep(0.25, 0.75, normal.y));\n}';
+  // The world variant also knows about the plow: right behind the cowcatcher the
+  // snow is scraped off the ballast so the cleared track shows real rails and
+  // sleepers, and no snow at all settles inside a bore.
+  function snowChunks(plow) {
+    var vc = 'uniform float uSnow;\nvarying float vSnowKeep;', fc = 'uniform float uSnow;\nuniform vec3 uSnowCol;\nvarying float vSnowKeep;';
+    var v = [
+      '#include <begin_vertex>',
+      'vSnowKeep = 1.0;',
+      'if (uSnow > 0.001) {',
+      '  float sMask = smoothstep(0.25, 0.75, objectNormal.y);'
+    ];
+    if (plow) {
+      vc = 'uniform float uSnow;\nuniform float uPlowX;\nuniform float uTunX;\nvarying float vSnowKeep;';
+      v.push(
+        '  vec4 sScn = vec4(transformed, 1.0);',
+        '  #ifdef USE_INSTANCING',
+        '    sScn = instanceMatrix * sScn;',
+        '  #endif',
+        '  sScn = modelMatrix * sScn;',
+        '  float sCh = (1.0 - smoothstep(1.25, 2.0, abs(sScn.z))) * (1.0 - smoothstep(uPlowX - 2.5, uPlowX + 1.5, sScn.x));',
+        '  float sTn = smoothstep(38.0, 44.0, abs(sScn.x - uTunX));',
+        '  vSnowKeep = (1.0 - sCh) * sTn;'
+      );
+    }
+    v.push('  transformed += objectNormal * (uSnow * sMask * 0.22 * vSnowKeep);', '}');
+    var f = '#include <normal_fragment_begin>\nif (uSnow > 0.001) {\n  diffuseColor.rgb = mix(diffuseColor.rgb, uSnowCol, uSnow * smoothstep(0.25, 0.75, normal.y) * vSnowKeep);\n}';
+    return { vc: vc, v: v.join('\n'), fc: fc, f: f };
+  }
+  var SNOW_PLAIN = snowChunks(false), SNOW_PLOW = snowChunks(true);
   // World-space phase keeps neighbouring tiles in step; aSway^2 pins the roots
   // while the tips lean with a slow gust envelope plus a faster flutter.
   var GRASS_VERT_COMMON = 'attribute float aSway;\nuniform float uGrassTime;\nuniform float uGrassAmt;';
@@ -932,14 +954,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       var su = mat.userData.snowU;
       if (su) {
+        var sn = SNOW_PLOW;
         shader.uniforms.uSnow = su;
         shader.uniforms.uSnowCol = snowColU;
+        shader.uniforms.uPlowX = plowXU;
+        shader.uniforms.uTunX = tunXU;
         shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\n' + SNOW_VERT_COMMON)
-          .replace('#include <begin_vertex>', SNOW_VERT);
+          .replace('#include <common>', '#include <common>\n' + sn.vc)
+          .replace('#include <begin_vertex>', sn.v);
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\n' + SNOW_FRAG_COMMON)
-          .replace('#include <normal_fragment_begin>', SNOW_FRAG);
+          .replace('#include <common>', '#include <common>\n' + sn.fc)
+          .replace('#include <normal_fragment_begin>', sn.f);
       }
     };
     // no uuid in the key: recycled tiles get fresh window materials every few
@@ -954,17 +979,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       shader.uniforms.uSnow = u;
       shader.uniforms.uSnowCol = snowColU;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\n' + SNOW_VERT_COMMON)
-        .replace('#include <begin_vertex>', SNOW_VERT);
+        .replace('#include <common>', '#include <common>\n' + SNOW_PLAIN.vc)
+        .replace('#include <begin_vertex>', SNOW_PLAIN.v);
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + SNOW_FRAG_COMMON)
-        .replace('#include <normal_fragment_begin>', SNOW_FRAG);
+        .replace('#include <common>', '#include <common>\n' + SNOW_PLAIN.fc)
+        .replace('#include <normal_fragment_begin>', SNOW_PLAIN.f);
     };
     mat.customProgramCacheKey = function () { return 'snow-only'; };
     return mat;
   }
   snowify(groundMat, groundSnowU);
   snowify(stoneMat, stoneSnowU);
+  // molten rock: unlit, so lava pools and the crater glow at any hour; the tint is
+  // pulsed per frame from the eruption state
+  var lavaMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide });
+  bendify(lavaMat);
   // Grass is its own material so blade tips can sway in the vertex shader; it
   // follows the same world bend as the tile it grows on. Blades are emitted in
   // both windings with upward normals, so they light like the meadow instead of
@@ -1440,6 +1469,112 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   })();
   sleeperGroup.add(sleepers);
 
+  // ---- snow on the track: a soft blanket the loco plows open ---------------
+  // One height-field strip over the ballast, sleepers and rails. Ahead of the
+  // cowcatcher it is a pillowy crown that buries the rails; behind it the
+  // centre is scraped down below the ballast (so the real track shows through)
+  // and the displaced snow piles into soft berms on both sides. The shape is
+  // evaluated in the vertex shader, so the snow grows in, the bow wave relaxes
+  // when the train stops and the bore can swallow it.
+  var TRACKSNOW_COMMON = [
+    'uniform float uSnowAmt;',
+    'uniform float uPlowX;',
+    'uniform float uWave;',
+    'uniform float uTunX;',
+    'float tsSnow(vec2 p) {',
+    '  float az = abs(p.y);',
+    '  float base = 0.16 - 0.80 * smoothstep(2.5, 3.55, az);',
+    '  float crown = 0.42 * (1.0 - smoothstep(0.9, 2.4, az)) + 0.14 * (1.0 - smoothstep(2.0, 3.0, az));',
+    '  float behind = 1.0 - smoothstep(uPlowX - 2.0, uPlowX + 2.5, p.x);',
+    '  float chan = 1.0 - smoothstep(1.15, 1.8, az);',
+    '  float bd = (az - 2.1) / 0.45;',
+    '  float berm = exp(-bd * bd);',
+    '  float plowed = crown * (1.0 - chan) * 0.55 + berm * 0.36;',
+    '  float h = mix(crown, plowed, behind);',
+    '  float wd = (p.x - uPlowX - 0.3) / 1.4;',
+    '  h += exp(-wd * wd) * (1.0 - smoothstep(1.4, 2.6, az)) * 0.24 * uWave;',
+    '  h *= smoothstep(38.0, 44.0, abs(p.x - uTunX));',
+    '  return base + h * uSnowAmt;',
+    '}'
+  ].join('\n');
+  var TRACKSNOW_NORMAL = [
+    'vec2 tsP = position.xz;',
+    'float tsY = tsSnow(tsP);',
+    'float tsE = 0.12;',
+    'float tsDx = tsSnow(tsP + vec2(tsE, 0.0)) - tsSnow(tsP - vec2(tsE, 0.0));',
+    'float tsDz = tsSnow(tsP + vec2(0.0, tsE)) - tsSnow(tsP - vec2(0.0, tsE));',
+    'vec3 tsN = normalize(vec3(-tsDx / (2.0 * tsE), 1.0, -tsDz / (2.0 * tsE)));'
+  ].join('\n');
+  var trackSnowMat = new THREE.MeshStandardMaterial({ color: '#e9edf5', roughness: 0.96, metalness: 0 });
+  (function () {
+    bendify(trackSnowMat);
+    var prevOBC = trackSnowMat.onBeforeCompile, prevKey = trackSnowMat.customProgramCacheKey;
+    trackSnowMat.onBeforeCompile = function (shader) {
+      prevOBC(shader);
+      shader.uniforms.uSnowAmt = trackSnowU;
+      shader.uniforms.uPlowX = plowXU;
+      shader.uniforms.uWave = plowWaveU;
+      shader.uniforms.uTunX = tunXU;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\n' + TRACKSNOW_COMMON)
+        .replace('#include <beginnormal_vertex>', TRACKSNOW_NORMAL + '\n#include <beginnormal_vertex>\nobjectNormal = tsN;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y = tsY;');
+    };
+    trackSnowMat.customProgramCacheKey = function () { return prevKey() + '-tracksnow'; };
+  })();
+  var trackSnow = (function () {
+    var NX = Math.round(TRACK_HALF * 2 / 2), NZ = 30, zMax = 3.55;
+    var pos = [], nor = [], idx = [];
+    for (var i = 0; i <= NX; i++) {
+      var x = -TRACK_HALF + i * (TRACK_HALF * 2 / NX);
+      for (var j = 0; j <= NZ; j++) { pos.push(x, 0, -zMax + j * (2 * zMax / NZ)); nor.push(0, 1, 0); }
+    }
+    for (var a = 0; a < NX; a++) {
+      for (var b = 0; b < NZ; b++) {
+        var p0 = a * (NZ + 1) + b, p1 = p0 + NZ + 1;
+        idx.push(p0, p0 + 1, p1, p1, p0 + 1, p1 + 1);
+      }
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setIndex(idx);
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), TRACK_HALF + 20);
+    var m = new THREE.Mesh(g, trackSnowMat);
+    m.name = 'trackSnow';
+    m.receiveShadow = true;
+    m.frustumCulled = false;
+    m.visible = false;
+    scene.add(m);
+    return m;
+  })();
+
+  // snow thrown aside by the cowcatcher
+  var snowSpray = [];
+  var sprayGroup = new THREE.Group();
+  scene.add(sprayGroup);
+  for (var spi = 0; spi < 18; spi++) {
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: '#f4f7fc', transparent: true, opacity: 0, depthWrite: false, fog: true }));
+    sp.visible = false;
+    sprayGroup.add(sp);
+    snowSpray.push({ sprite: sp, age: 0, life: 0, vx: 0, vy: 0, vz: 0, size: 1, active: false });
+  }
+  var sprayCursor = 0, sprayAcc = 0;
+  function sprayPuff() {
+    var q = snowSpray[sprayCursor];
+    sprayCursor = (sprayCursor + 1) % snowSpray.length;
+    q.active = true;
+    q.age = 0;
+    q.life = rand(0.7, 1.3);
+    q.sprite.visible = true;
+    var side = rnd() < 0.5 ? -1 : 1;
+    q.sprite.position.set(plowXU.value - 0.5 + rand(-0.4, 0.4), 0.6, side * rand(0.5, 1.3));
+    q.vx = -SPEED * 0.55;
+    q.vy = rand(1.6, 3.4);
+    q.vz = side * rand(2.4, 6.5);
+    q.size = rand(0.5, 0.95);
+  }
+
   // trackside lamps on the village-side parapet
   var lampGroup = new THREE.Group();
   scene.add(lampGroup);
@@ -1672,7 +1807,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     forest:    { track: 'ground', base: -1, name: '森林', hFar: 7,  hNear: 3,  und: 0.8,  sub: 0,    colA: '#2c5228', colB: '#3c6432', water: [],               ridge: 1.2,  fly: 1,   wave: 0,    gust: 0.1 },
     lake:      { track: 'bridge', base: -14, name: '湖泊', hFar: 3,  hNear: 1,  und: 0.4,  sub: 0,    colA: '#3f6a30', colB: '#557a3c', water: [[-175, -18]],   ridge: 0.7,  fly: 0.9, wave: 0.3,  gust: 0 },
     beach:     { track: 'ground', base: -1,  name: '海滩', hFar: 1,  hNear: 1,  und: 0.25, sub: 0,    colA: '#8a7650', colB: '#a08a60', water: [[-175, -46]],   ridge: 0.3,  fly: 0.3, wave: 0.65, gust: 0.15 },
-    ocean:     { track: 'bridge', base: -14, name: '海洋', hFar: 0,  hNear: 0,  und: 0,    sub: -0.8, colA: '#2a4a58', colB: '#34566a', water: [[-175, 165]],    ridge: 0.1,  fly: 0,   wave: 1,    gust: 0.2 }
+    ocean:     { track: 'bridge', base: -14, name: '海洋', hFar: 0,  hNear: 0,  und: 0,    sub: -0.8, colA: '#2a4a58', colB: '#34566a', water: [[-175, 165]],    ridge: 0.1,  fly: 0,   wave: 1,    gust: 0.2 },
+    volcano:   { track: 'ground', base: -1,  name: '火山', hFar: 10, hNear: 6,  und: 2.4,  sub: 0,    colA: '#241f22', colB: '#342a2a', water: [],               ridge: 1.5,  fly: 0,   wave: 0,    gust: 0.4 }
   };
   Object.keys(BIOMES).forEach(function (k) {
     BIOMES[k].cA = new THREE.Color(BIOMES[k].colA);
@@ -1682,14 +1818,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var ADJ = {
     valley: ['plains', 'hills', 'forest', 'lake'],
     plains: ['valley', 'hills', 'forest', 'beach', 'lake'],
-    hills: ['valley', 'plains', 'mountains', 'forest'],
-    mountains: ['hills', 'forest'],
-    forest: ['valley', 'plains', 'hills', 'mountains', 'lake'],
+    hills: ['valley', 'plains', 'mountains', 'forest', 'volcano'],
+    mountains: ['hills', 'forest', 'volcano'],
+    forest: ['valley', 'plains', 'hills', 'mountains', 'lake', 'volcano'],
     lake: ['valley', 'plains', 'forest'],
     beach: ['plains', 'ocean'],
-    ocean: ['beach']
+    ocean: ['beach'],
+    volcano: ['hills', 'mountains', 'forest']
   };
-  var STATIONS = { valley: '暮溪站', plains: '麦田站', hills: '牧坡站', mountains: '岩门站', forest: '林语站', lake: '湖光站', beach: '白沙站', ocean: '海望站' };
+  var STATIONS = { valley: '暮溪站', plains: '麦田站', hills: '牧坡站', mountains: '岩门站', forest: '林语站', lake: '湖光站', beach: '白沙站', ocean: '海望站', volcano: '熔岩站' };
   var REGION_LEN = TILE * 6;
   var dist = 0;
   var regions = [];
@@ -1718,7 +1855,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (a === 'mountains' || b === 'mountains') return r < 0.7 ? 'tunnel' : 'curve';
     if (a === 'ocean' || b === 'ocean' || a === 'beach' || b === 'beach') return r < 0.5 ? 'curve' : r < 0.8 ? 'stop' : 'open';
     // tunnels need high ground on at least one side of the boundary
-    var hilly = a === 'hills' || b === 'hills' || a === 'forest' || b === 'forest';
+    var hilly = a === 'hills' || b === 'hills' || a === 'forest' || b === 'forest' || a === 'volcano' || b === 'volcano';
     if (hilly) return r < 0.35 ? 'stop' : r < 0.7 ? 'curve' : r < 0.85 ? 'tunnel' : 'open';
     return r < 0.45 ? 'stop' : r < 0.85 ? 'curve' : 'open';
   }
@@ -1739,7 +1876,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
   var BIOME_KEYS = Object.keys(BIOMES);
   var startBiome = regionParam || (isShot ? 'valley' : BIOME_KEYS[Math.floor(rnd() * BIOME_KEYS.length)]);
-  regions.push({ start: -1000, end: eventParam ? 60 : 96, biome: startBiome, mech: 'open', scheduled: true });
+  // a volcano start needs room ahead of the train for the cone to stand in, so the
+  // opening region is stretched when the run begins on one
+  var firstEnd = (eventParam ? 60 : 96) + (startBiome === 'volcano' ? 240 : 0);
+  regions.push({ start: -1000, end: firstEnd, biome: startBiome, mech: 'open', scheduled: true });
   planRegion(regions[0].end);
   planRegion(regions[1].end);
   // the first tiles reach ~650 m out, so the plan must already cover them
@@ -2431,7 +2571,69 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     parts.push(g);
   }
 
-  var PROP_BUILDERS = { valley: propsValley, plains: propsPlains, hills: propsHills, mountains: propsMountains, forest: propsForest, lake: propsLake, beach: propsBeach, ocean: propsOcean };
+  // a bare limb pointing along (dx,dy,dz): charred snags have no foliage to hide behind
+  function limb(x, y, z, dx, dy, dz, len, r) {
+    var g = new THREE.CylinderGeometry(r * 0.45, r, len, 5);
+    g.translate(0, len / 2, 0);
+    var q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, dy, dz).normalize());
+    g.applyQuaternion(q);
+    g.translate(x, y, z);
+    return g;
+  }
+  function deadTreeParts(parts, x, z, s) {
+    var y = baseY(z), h = 2.2 * s;
+    parts.push(facetColors(cylY(0.07 * s, 0.17 * s, h, x, y + h / 2, z, 5), '#1e1a1c', '#2c2628', function () { return rnd(); }));
+    for (var i = 0; i < 3; i++) {
+      var a = rnd() * 6.283, up = 0.35 + rnd() * 0.5, len = (0.7 + rnd() * 0.8) * s;
+      parts.push(facetColors(limb(x, y + h * (0.55 + i * 0.14), z, Math.cos(a), up, Math.sin(a), len, 0.06 * s), '#1e1a1c', '#2c2628', function () { return rnd(); }));
+    }
+  }
+  // columnar basalt: a tight cluster of hexagonal prisms of uneven height
+  function basaltParts(parts, gH, x, z, n) {
+    for (var i = 0; i < n; i++) {
+      var bx = x + rand(-1.1, 1.1), bz = z + rand(-1.1, 1.1), h = rand(0.5, 2.6);
+      parts.push(facetColors(cylY(0.34, 0.4, h, bx, gH(bx, bz) + h / 2 - 0.2, bz, 6), '#2a262b', '#3b343a', function () { return rnd(); }));
+    }
+  }
+  // molten pool: unlit disc draped over the ground, a warm halo and a thread of steam
+  function lavaPoolAt(ctx, x, z, r) {
+    var gH = ctx.gH;
+    var d = new THREE.CircleGeometry(r, 9);
+    d.rotateX(-Math.PI / 2);
+    var p = d.attributes.position;
+    for (var i = 0; i < p.count; i++) {
+      var px = x + p.getX(i), pz = z + p.getZ(i);
+      p.setXYZ(i, px, gH(px, pz) + 0.07, pz);
+    }
+    ctx.lava.push(facetColors(d, '#ff4a12', '#ffb23a', function (cx, cy, cz) { return vhash(cx * 1.3, cz * 1.7); }));
+    addGlow(x, gH(x, z) + 0.6, z, r * 3.4, 0.32, '#ff6a2a', ctx.group);
+  }
+
+  function propsVolcano(ctx, x0, x1) {
+    var k = (x1 - x0) / 48, kk = Math.max(k, 0.55), parts = ctx.parts, gH = ctx.gH;
+    function rx() { return rand(x0 - 6, x1 + 6); }
+    // scorched earth: sparse ashen grass, charred snags, basalt columns and lava pools
+    grassParts(parts, gH, ctx, x0, x1, Math.round(260 * kk), '#4a4030', '#6a5a3c');
+    for (var t = 0; t < Math.round(9 * kk); t++) {
+      _px = rx();
+      deadTreeParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(14, 64), rand(0.8, 1.5));
+    }
+    for (var b = 0; b < Math.round(5 * kk); b++) {
+      basaltParts(parts, gH, rx(), (rnd() < 0.5 ? -1 : 1) * rand(13, 58), Math.round(rand(3, 6)));
+    }
+    for (var r = 0; r < Math.round(6 * kk); r++) {
+      _px = rx();
+      rockParts(parts, _px, (rnd() < 0.5 ? -1 : 1) * rand(14, 60), rand(0.35, 1.0), '#2e2a30', '#403940');
+    }
+    var pools = k > 0.25 ? 2 : 1;
+    for (var lp = 0; lp < pools; lp++) {
+      var lx = lerp(x0, x1, 0.2 + 0.6 * rnd()), lz = (rnd() < 0.6 ? -1 : 1) * rand(14, 46);
+      lavaPoolAt(ctx, lx, lz, rand(1.4, 2.6));
+      if (rnd() < 0.7) wispAt(ctx, lx, gH(lx, lz) + 0.8, lz);
+    }
+  }
+
+  var PROP_BUILDERS = { valley: propsValley, plains: propsPlains, hills: propsHills, mountains: propsMountains, forest: propsForest, lake: propsLake, beach: propsBeach, ocean: propsOcean, volcano: propsVolcano };
 
   /* --------------------------- tile assembly --------------------------- */
 
@@ -2456,7 +2658,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       return corridorH(h, wx, z);
     };
     _tileGH = gH;
-    var ctx = { idx: idx, w: w, group: group, parts: parts, winParts: winParts, grass: [], gH: gH };
+    var ctx = { idx: idx, w: w, group: group, parts: parts, winParts: winParts, grass: [], lava: [], gH: gH };
 
     // ground mesh, per-vertex biome blend. 24 x 84 segments over 48 x 420 m is a
     // 2 m x 5 m grid: fine enough for the shortest wavelength in profileH, so the
@@ -2612,6 +2814,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }));
       group.add(new THREE.Mesh(winGeo, tileWinMat));
     }
+    if (ctx.lava.length) group.add(new THREE.Mesh(mergeGeos(ctx.lava), lavaMat));
     for (var gi = glowStart; gi < glowRecs.length; gi++) glowRecs[gi].ti = idx;
     return group;
   }
@@ -2634,7 +2837,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (o.geometry) o.geometry.dispose();
       if (o.material && o.material !== stoneMat && o.material !== groundMat && o.material !== darkMat &&
           o.material !== riverMat && o.material !== lampBulbMat && o.material !== sigRedMat &&
-          o.material !== foamMat && villageWinMats.indexOf(o.material) < 0) {
+          o.material !== foamMat && o.material !== lavaMat && villageWinMats.indexOf(o.material) < 0) {
         o.material.dispose();
       }
     });
@@ -2709,7 +2912,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   makeRidge(220, 42, '#38485e', 0.025, 5.7);
   // silhouettes morph toward each biome's skyline (sea flattens to a horizon)
   var ridgeTint = new THREE.Color(1, 1, 1), ridgeTintTarget = new THREE.Color(1, 1, 1);
-  var RIDGE_TINTS = { valley: [1, 1, 1], plains: [1.05, 1, 0.95], hills: [1, 1, 1.02], mountains: [0.95, 0.97, 1.08], forest: [0.92, 1.02, 0.98], lake: [0.95, 1, 1.06], beach: [1.05, 1.02, 0.98], ocean: [0.9, 0.98, 1.1] };
+  var RIDGE_TINTS = { valley: [1, 1, 1], plains: [1.05, 1, 0.95], hills: [1, 1, 1.02], mountains: [0.95, 0.97, 1.08], forest: [0.92, 1.02, 0.98], lake: [0.95, 1, 1.06], beach: [1.05, 1.02, 0.98], ocean: [0.9, 0.98, 1.1], volcano: [1.14, 0.88, 0.82] };
   function setRidgeBiome(biome) {
     var f = BIOMES[biome].ridge;
     for (var i = 0; i < ridges.length; i++) {
@@ -3741,6 +3944,422 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   })();
 
   /* ------------------------------------------------------------------ */
+  /* volcano: the cone erupts as the train passes, hurling meteors      */
+  /* ------------------------------------------------------------------ */
+
+  var VOLC_Z = -66, VOLC_TOP = 32, VOLC_RT = 7.5, VOLC_RB = 34, VOLC_SLOPE = 44 / (VOLC_RB - VOLC_RT);
+  function volcSurfY(r) { return r <= VOLC_RT ? VOLC_TOP : VOLC_TOP - (r - VOLC_RT) * VOLC_SLOPE; }
+  var volcActive = false, volcW = 0, volcY = 0, volcX = 10000;
+  var eruptF = 0, eruptWas = false, burstTimer = 0, plumeAcc = 0, shakeAmt = 0, thudTimer = 0;
+  var VOLC_HEMI = new THREE.Color('#ff7a3a'), VOLC_FOG = new THREE.Color('#5a2a22');
+
+  var volcanoGroup = new THREE.Group();
+  scene.add(volcanoGroup);
+  var volcGlow = null, volcLight = null;
+  (function () {
+    var cone = new THREE.CylinderGeometry(VOLC_RT, VOLC_RB, 44, 18, 6, true);
+    cone.translate(0, VOLC_TOP - 22, 0);
+    var cp = cone.attributes.position;
+    for (var i = 0; i < cp.count; i++) {
+      var x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i);
+      if (Math.abs(x) + Math.abs(z) < 0.01) continue;
+      // position-hashed so the duplicated seam column moves with its twin
+      var k = 1 + (vhash(Math.round(x * 7), Math.round(y * 7) + Math.round(z * 5)) - 0.5) * 0.044;
+      cp.setXYZ(i, x * k, y + (vhash(Math.round(y * 9), 3.3) - 0.5) * 0.7, z * k);
+    }
+    var parts = [facetColors(cone, '#3a3136', '#5c4b4e', function (cx, cy) { return clamp((cy + 12) / 44, 0, 1) * 0.6 + rnd() * 0.25; })];
+    // crater bowl, mirrored so its faces look up into the vent
+    var bowl = new THREE.CylinderGeometry(VOLC_RT, 4.6, 4.6, 18, 1, true);
+    bowl.translate(0, VOLC_TOP - 2.3, 0);
+    bowl.scale(-1, 1, 1);
+    parts.push(facetColors(bowl, '#241c1e', '#3a2a26', function () { return rnd(); }));
+    var mesh = new THREE.Mesh(mergeGeos(parts), stoneMat);
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = worldDepthMat;
+    volcanoGroup.add(mesh);
+
+    // molten vent + streaks running down the flank
+    var lava = [];
+    var disc = new THREE.CircleGeometry(5.6, 14);
+    disc.rotateX(-Math.PI / 2);
+    disc.translate(0, VOLC_TOP - 3.4, 0);
+    lava.push(facetColors(disc, '#ff5a1a', '#ffc24a', function (cx, cy, cz) { return vhash(cx * 1.7, cz * 1.3); }));
+    for (var si = 0; si < 4; si++) {
+      var ang = si * 1.57 + 0.4 + rnd() * 0.5, len = rand(12, 22), w = rand(0.9, 1.5), strip = [];
+      for (var s = 0; s < 6; s++) {
+        var t0 = s / 6, t1 = (s + 1) / 6;
+        var a0 = ang + Math.sin(t0 * 4 + si) * 0.08, a1 = ang + Math.sin(t1 * 4 + si) * 0.08;
+        var r0 = VOLC_RT + 0.4 + len * t0 + 1.1, r1 = VOLC_RT + 0.4 + len * t1 + 1.1;
+        var y0 = volcSurfY(r0 - 1.1) + 0.5, y1 = volcSurfY(r1 - 1.1) + 0.5;
+        var w0 = w * (1 - t0 * 0.6), w1 = w * (1 - t1 * 0.6);
+        var c0x = Math.cos(a0) * r0, c0z = Math.sin(a0) * r0, c1x = Math.cos(a1) * r1, c1z = Math.sin(a1) * r1;
+        var tx0 = -Math.sin(a0) * w0, tz0 = Math.cos(a0) * w0, tx1 = -Math.sin(a1) * w1, tz1 = Math.cos(a1) * w1;
+        strip.push(c0x - tx0, y0, c0z - tz0, c0x + tx0, y0, c0z + tz0, c1x + tx1, y1, c1z + tz1,
+          c0x - tx0, y0, c0z - tz0, c1x + tx1, y1, c1z + tz1, c1x - tx1, y1, c1z - tz1);
+      }
+      var sg = new THREE.BufferGeometry();
+      sg.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
+      lava.push(facetColors(sg, '#ff4a12', '#ffb23a', function () { return rnd(); }));
+    }
+    volcanoGroup.add(new THREE.Mesh(mergeGeos(lava), lavaMat));
+
+    volcGlow = addGlow(0, VOLC_TOP - 1, 0, 28, 0.4, '#ff6a2a', volcanoGroup);
+    volcLight = new THREE.PointLight(new THREE.Color('#ff6a2a'), 0, 240, 1.4);
+    volcLight.position.set(0, VOLC_TOP + 4, 0);
+    volcanoGroup.add(volcLight);
+    volcanoGroup.visible = false;
+  })();
+
+  // soft billboards with per-point size and tint: ash column + impact dust (lit by
+  // fog) and the additive fire trails / impact flashes. Both follow the world bend.
+  function pointCloud(n, tex, blending, fogOn) {
+    var pos = new Float32Array(n * 3), size = new Float32Array(n), tint = new Float32Array(n * 4);
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+    g.setAttribute('aTint', new THREE.BufferAttribute(tint, 4));
+    var mat = new THREE.ShaderMaterial({
+      uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
+        uMap: { value: tex }, uDist: uDist, uCurve: uCurve, uScale: { value: 600 }
+      }),
+      fog: fogOn, transparent: true, depthWrite: false, blending: blending,
+      vertexShader: [
+        CURVE_GLSL,
+        'attribute float aSize;',
+        'attribute vec4 aTint;',
+        'uniform float uScale;',
+        'varying vec4 vTint;',
+        '#include <common>',
+        '#include <fog_pars_vertex>',
+        'void main() {',
+        '  vTint = aTint;',
+        '  vec4 mvPosition = vec4(position, 1.0);',
+        '  mvPosition.z += curveG(mvPosition.x + uDist) - curveG(uDist);',
+        '  mvPosition = viewMatrix * mvPosition;',
+        '  gl_PointSize = aSize * uScale / max(0.001, -mvPosition.z);',
+        '  gl_Position = projectionMatrix * mvPosition;',
+        '  #include <fog_vertex>',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform sampler2D uMap;',
+        'varying vec4 vTint;',
+        '#include <common>',
+        '#include <fog_pars_fragment>',
+        'void main() {',
+        '  vec4 t = texture2D(uMap, gl_PointCoord);',
+        '  gl_FragColor = vec4(vTint.rgb * t.rgb, t.a * vTint.a);',
+        '  #include <tonemapping_fragment>',
+        '  #include <colorspace_fragment>',
+        '  #include <fog_fragment>',
+        '}'
+      ].join('\n')
+    });
+    var pts = new THREE.Points(g, mat);
+    pts.frustumCulled = false;
+    pts.name = 'volcanoFx';
+    scene.add(pts);
+    return { n: n, pos: pos, size: size, tint: tint, geo: g, mat: mat, pts: pts };
+  }
+
+  var PLUME_N = 36, DUST_N = 14, FLASH_N = 10, FOUNT_N = 16, TRAIL_N = 9, ROCK_N = 32;
+  var volFx = pointCloud(PLUME_N + DUST_N, mistTex, THREE.NormalBlending, true);
+  var volFire = pointCloud(ROCK_N * (TRAIL_N + 1) + FLASH_N + FOUNT_N, glowTex, THREE.AdditiveBlending, false);
+  var plume = [], dust = [], flashes = [], fountain = [], rocks = [];
+  var plumeCursor = 0, dustCursor = 0, flashCursor = 0, fountCursor = 0, fountAcc = 0;
+  for (var pli = 0; pli < PLUME_N; pli++) plume.push({ on: false, age: 0, life: 1, wx: 0, y: 0, z: 0, vx: 0, vy: 0, s0: 1, a: 0 });
+  for (var dsi = 0; dsi < DUST_N; dsi++) dust.push({ on: false, age: 0, life: 1, wx: 0, y: 0, z: 0, vx: 0, vy: 0, s0: 1 });
+  for (var fli3 = 0; fli3 < FLASH_N; fli3++) flashes.push({ on: false, age: 0, life: 1, wx: 0, y: 0, z: 0, s0: 1 });
+  for (var fti = 0; fti < FOUNT_N; fti++) fountain.push({ on: false, age: 0, life: 1, wx: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s0: 1 });
+  for (var rki = 0; rki < ROCK_N; rki++) {
+    rocks.push({
+      active: false, landed: false, t: 0, T: 1, g: 20, wx: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, ty: 0,
+      size: 1, spin: 0, rot: 0, heat: 0, cool: 0, histT: 0,
+      hx: new Float32Array(TRAIL_N), hy: new Float32Array(TRAIL_N), hz: new Float32Array(TRAIL_N)
+    });
+  }
+  var C_ASH_LOW = new THREE.Color('#3a3034'), C_ASH_HIGH = new THREE.Color('#8a8088');
+  var C_EMBER = new THREE.Color('#ff7a2a'), C_FIRE = new THREE.Color('#ffc060'), C_DUST = new THREE.Color('#4c4348');
+
+  // meteor rock: unlit so it glows while hot, cooling to basalt; one InstancedMesh
+  var rockGeo = new THREE.IcosahedronGeometry(1, 0);
+  var rockHeat = new Float32Array(ROCK_N);
+  rockGeo.setAttribute('aHeat', new THREE.InstancedBufferAttribute(rockHeat, 1));
+  var volRockMat = new THREE.ShaderMaterial({
+    uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
+      uDist: uDist, uCurve: uCurve,
+      uHot: { value: new THREE.Color('#ff8a34') }, uCold: { value: new THREE.Color('#2c2629') }
+    }),
+    fog: true,
+    vertexShader: [
+      CURVE_GLSL,
+      'attribute float aHeat;',
+      'varying float vHeat;',
+      'varying vec3 vN;',
+      'varying vec3 vV;',
+      '#include <common>',
+      '#include <fog_pars_vertex>',
+      'void main() {',
+      '  vHeat = aHeat;',
+      '  vec4 wp = instanceMatrix * vec4(position, 1.0);',
+      '  wp.z += curveG(wp.x + uDist) - curveG(uDist);',
+      '  vN = normalize(mat3(instanceMatrix) * normal);',
+      '  vec4 mvPosition = viewMatrix * wp;',
+      '  vV = normalize(-mvPosition.xyz);',
+      '  gl_Position = projectionMatrix * mvPosition;',
+      '  #include <fog_vertex>',
+      '}'
+    ].join('\n'),
+    fragmentShader: [
+      'uniform vec3 uHot;',
+      'uniform vec3 uCold;',
+      'varying float vHeat;',
+      'varying vec3 vN;',
+      'varying vec3 vV;',
+      '#include <common>',
+      '#include <fog_pars_fragment>',
+      'void main() {',
+      '  vec3 n = normalize(vN);',
+      '  float lit = 0.55 + 0.45 * n.y;',
+      '  float rim = pow(1.0 - max(dot(n, normalize(vV)), 0.0), 2.0);',
+      '  float h = clamp(vHeat, 0.0, 1.0);',
+      '  gl_FragColor = vec4(mix(uCold * lit, uHot, h * (0.5 + 0.5 * rim)), 1.0);',
+      '  #include <tonemapping_fragment>',
+      '  #include <colorspace_fragment>',
+      '  #include <fog_fragment>',
+      '}'
+    ].join('\n')
+  });
+  var volRocks = new THREE.InstancedMesh(rockGeo, volRockMat, ROCK_N);
+  volRocks.frustumCulled = false;
+  volRocks.name = 'volRock';
+  scene.add(volRocks);
+  var rockM = new THREE.Matrix4(), rockQ = new THREE.Quaternion(), rockP = new THREE.Vector3(), rockS = new THREE.Vector3();
+  var rockAx = new THREE.Vector3(0.4, 0.8, 0.45).normalize();
+  function writeRock(i, x, y, z, rot, s) {
+    rockQ.setFromAxisAngle(rockAx, rot);
+    rockP.set(x, y, z);
+    rockS.set(s, s, s);
+    rockM.compose(rockP, rockQ, rockS);
+    volRocks.setMatrixAt(i, rockM);
+  }
+  for (var rz = 0; rz < ROCK_N; rz++) writeRock(rz, 0, -999, 0, 0, 0);
+
+  function impactAt(wx, y, z, size) {
+    var d = dust[dustCursor];
+    dustCursor = (dustCursor + 1) % DUST_N;
+    d.on = true; d.age = 0; d.life = rand(1.2, 1.9);
+    d.wx = wx; d.y = y + 0.5; d.z = z; d.vx = rand(-1, 1); d.vy = rand(1.4, 2.8); d.s0 = size * rand(2.6, 3.6);
+    var f = flashes[flashCursor];
+    flashCursor = (flashCursor + 1) % FLASH_N;
+    f.on = true; f.age = 0; f.life = 0.36; f.wx = wx; f.y = y + 0.7; f.z = z; f.s0 = size * 5.5;
+    shakeAmt = Math.min(1, shakeAmt + 0.34);
+    if (thudTimer <= 0) { thudTimer = 0.14; impactThud(); }
+  }
+
+  function launchRock() {
+    var r = null;
+    for (var i = 0; i < ROCK_N; i++) if (!rocks[i].active) { r = rocks[i]; break; }
+    if (!r) return;
+    var T = rand(2.9, 3.8), g = 20, tries = 0, tw = 0, tz = 0;
+    var sx = volcW + rand(-2, 2), sy = volcY + VOLC_TOP - 2, sz = VOLC_Z + rand(-2, 2);
+    do {
+      tw = volcW + rand(-45, 95);
+      tz = rand(-58, 46);
+      tries++;
+    } while ((Math.abs(tz) < 7.5 || Math.hypot(tw - volcW, tz - VOLC_Z) < 38) && tries < 14);
+    // never land on the train or the rails: push the target clear of the corridor
+    if (Math.abs(tz) < 7.5) tz = tz < 0 ? -8 - rnd() * 8 : 8 + rnd() * 8;
+    var ty = groundHeightAt(tw, tz);
+    var cr = Math.hypot(tw - volcW, tz - VOLC_Z);
+    if (cr < VOLC_RB + 1) ty = Math.max(ty, volcY + volcSurfY(cr));
+    ty += 0.35;
+    r.active = true; r.landed = false; r.t = 0; r.T = T; r.g = g;
+    r.wx = sx; r.y = sy; r.z = sz;
+    r.vx = (tw - sx) / T; r.vz = (tz - sz) / T; r.vy = (ty - sy) / T + 0.5 * g * T;
+    r.ty = ty; r.size = rand(0.7, 1.5); r.spin = rand(2, 6); r.rot = rnd() * 6.28;
+    r.heat = 1; r.cool = 0; r.histT = 0;
+    for (var h = 0; h < TRAIL_N; h++) { r.hx[h] = sx; r.hy[h] = sy; r.hz[h] = sz; }
+  }
+
+  function updateVolcano(dt, t) {
+    var i, k;
+    // one repositionable cone: drop it into the next volcano region that comes into view
+    if (!volcActive) {
+      for (var vi = 0; vi < regions.length; vi++) {
+        var vr = regions[vi];
+        if (vr.biome !== 'volcano' || vr.volcUsed) continue;
+        var vw = Math.max(vr.start + 130, Math.min(vr.end - 50, dist + 200));
+        if (vw - dist <= -60) { vr.volcUsed = true; continue; }
+        if (vw - dist < TRACK_HALF + 40) {
+          vr.volcUsed = true;
+          volcActive = true; volcW = vw; volcY = groundHeightAt(vw, VOLC_Z);
+          volcanoGroup.visible = true;
+        }
+        break;
+      }
+    }
+    if (volcActive) {
+      volcX = volcW - dist;
+      volcanoGroup.position.set(volcX, volcY, VOLC_Z);
+      if (volcX < -300) { volcActive = false; volcanoGroup.visible = false; volcX = 10000; }
+    }
+    // the eruption belongs to the train: it starts as the loco reaches the cone and
+    // lasts until the tail has cleared it
+    var erupting = volcActive && volcX < 64 && volcX > -95;
+    eruptF = approach(eruptF, erupting ? 1 : 0, dt / 1.1, dt / 2.6);
+    if (erupting && !eruptWas) { eruptWas = true; shakeAmt = 1; eruptionBoom(); toast('火山喷发 · 熔岩四溅'); }
+    else if (!erupting) eruptWas = false;
+    if (erupting && eruptF > 0.45) {
+      burstTimer -= dt;
+      if (burstTimer <= 0) {
+        burstTimer = rand(1.1, 1.7);
+        for (var b = 0; b < 5; b++) launchRock();
+        shakeAmt = Math.max(shakeAmt, 0.5);
+      }
+    } else if (!erupting) burstTimer = 0.4;
+
+    volcGlow.scale.setScalar(26 + 30 * eruptF + 3 * Math.sin(t * 9.1) * eruptF);
+    volcGlow.material.opacity = 0.32 + 0.5 * eruptF + 0.06 * Math.sin(t * 7.3);
+    volcLight.intensity = 260 * eruptF;
+    lavaMat.color.setScalar(0.82 + 0.5 * eruptF + 0.06 * Math.sin(t * 5.1));
+
+    // rocks: ballistic arcs in world space; the shader bends them with the terrain
+    for (i = 0; i < ROCK_N; i++) {
+      var r = rocks[i], base = i * (TRAIL_N + 1);
+      if (!r.active) {
+        writeRock(i, 0, -999, 0, 0, 0);
+        for (k = 0; k <= TRAIL_N; k++) volFire.size[base + k] = 0;
+        continue;
+      }
+      if (!r.landed) {
+        r.t += dt;
+        r.wx += r.vx * dt; r.y += r.vy * dt; r.z += r.vz * dt; r.vy -= r.g * dt;
+        r.rot += r.spin * dt;
+        r.heat = Math.max(0.6, 1 - 0.4 * r.t / r.T);
+        r.histT -= dt;
+        if (r.histT <= 0) {
+          r.histT += 0.035;
+          for (k = TRAIL_N - 1; k > 0; k--) { r.hx[k] = r.hx[k - 1]; r.hy[k] = r.hy[k - 1]; r.hz[k] = r.hz[k - 1]; }
+        }
+        r.hx[0] = r.wx; r.hy[0] = r.y; r.hz[0] = r.z;
+        if (r.t >= r.T) { r.landed = true; r.cool = 0; r.y = r.ty; impactAt(r.wx, r.ty, r.z, r.size); }
+      } else {
+        r.cool += dt;
+        r.heat = Math.max(0, 0.6 * (1 - r.cool / 3.2));
+        if (r.cool >= 3.4) r.active = false;
+      }
+      writeRock(i, r.wx - dist, r.y, r.z, r.rot, r.size * (r.landed ? 1 - smooth(2.2, 3.4, r.cool) : 1));
+      rockHeat[i] = r.heat;
+      volFire.pos[base * 3] = r.wx - dist; volFire.pos[base * 3 + 1] = r.y; volFire.pos[base * 3 + 2] = r.z;
+      volFire.size[base] = r.size * (r.landed ? 2.2 : 3.4);
+      volFire.tint[base * 4] = C_FIRE.r * r.heat; volFire.tint[base * 4 + 1] = C_FIRE.g * r.heat; volFire.tint[base * 4 + 2] = C_FIRE.b * r.heat;
+      volFire.tint[base * 4 + 3] = r.landed ? r.heat : 0.9;
+      for (k = 1; k <= TRAIL_N; k++) {
+        var o = base + k;
+        if (r.landed) { volFire.size[o] = 0; continue; }
+        var hk = 1 - k / (TRAIL_N + 1);
+        volFire.pos[o * 3] = r.hx[k - 1] - dist; volFire.pos[o * 3 + 1] = r.hy[k - 1]; volFire.pos[o * 3 + 2] = r.hz[k - 1];
+        volFire.size[o] = r.size * 4.2 * hk;
+        volFire.tint[o * 4] = C_EMBER.r * hk; volFire.tint[o * 4 + 1] = C_EMBER.g * hk; volFire.tint[o * 4 + 2] = C_EMBER.b * hk;
+        volFire.tint[o * 4 + 3] = 0.7 * hk;
+      }
+    }
+    volRocks.instanceMatrix.needsUpdate = true;
+    rockGeo.attributes.aHeat.needsUpdate = true;
+
+    // ash column over the vent, dust rings where the rocks land
+    if (volcActive) {
+      plumeAcc += dt * (0.6 + 3.4 * eruptF);
+      while (plumeAcc > 1) {
+        plumeAcc -= 1;
+        var pl = plume[plumeCursor];
+        plumeCursor = (plumeCursor + 1) % PLUME_N;
+        pl.on = true; pl.age = 0; pl.life = rand(5.5, 8);
+        pl.wx = volcW + rand(-3, 3); pl.y = volcY + VOLC_TOP - 1.5; pl.z = VOLC_Z + rand(-3, 3);
+        pl.vx = rand(-1.2, 1.2); pl.vy = rand(6, 11) * (0.55 + 0.75 * eruptF);
+        pl.s0 = rand(6, 10) * (0.9 + 0.6 * eruptF); pl.a = 0.42 + 0.4 * eruptF;
+      }
+      // lava fountain: bright blobs spat out of the vent while it blows
+      fountAcc += dt * 16 * eruptF;
+      while (fountAcc > 1) {
+        fountAcc -= 1;
+        var ft = fountain[fountCursor];
+        fountCursor = (fountCursor + 1) % FOUNT_N;
+        ft.on = true; ft.age = 0; ft.life = rand(1.4, 2.3);
+        ft.wx = volcW + rand(-2.5, 2.5); ft.y = volcY + VOLC_TOP - 2; ft.z = VOLC_Z + rand(-2.5, 2.5);
+        ft.vx = rand(-4, 4); ft.vy = rand(14, 25); ft.vz = rand(-4, 4); ft.s0 = rand(1.8, 3.4);
+      }
+    }
+    for (i = 0; i < PLUME_N; i++) {
+      var p2 = plume[i];
+      if (!p2.on) { volFx.size[i] = 0; continue; }
+      p2.age += dt;
+      var pk = p2.age / p2.life;
+      if (pk >= 1) { p2.on = false; volFx.size[i] = 0; continue; }
+      p2.y += p2.vy * dt; p2.vy *= (1 - 0.22 * dt); p2.wx += p2.vx * dt;
+      volFx.pos[i * 3] = p2.wx - dist; volFx.pos[i * 3 + 1] = p2.y; volFx.pos[i * 3 + 2] = p2.z;
+      volFx.size[i] = p2.s0 * (1 + pk * 3.4);
+      // glowing at the vent, cooling to ash as it climbs
+      var hot = eruptF * (1 - smooth(0, 0.16, pk));
+      volFx.tint[i * 4] = lerp(lerp(C_ASH_LOW.r, C_ASH_HIGH.r, pk), C_EMBER.r, hot);
+      volFx.tint[i * 4 + 1] = lerp(lerp(C_ASH_LOW.g, C_ASH_HIGH.g, pk), C_EMBER.g, hot);
+      volFx.tint[i * 4 + 2] = lerp(lerp(C_ASH_LOW.b, C_ASH_HIGH.b, pk), C_EMBER.b, hot);
+      volFx.tint[i * 4 + 3] = p2.a * (1 - pk) * Math.min(1, pk * 5);
+    }
+    for (i = 0; i < DUST_N; i++) {
+      var d = dust[i], di2 = PLUME_N + i;
+      if (!d.on) { volFx.size[di2] = 0; continue; }
+      d.age += dt;
+      var dk3 = d.age / d.life;
+      if (dk3 >= 1) { d.on = false; volFx.size[di2] = 0; continue; }
+      d.y += d.vy * dt; d.vy *= (1 - 1.6 * dt); d.wx += d.vx * dt;
+      volFx.pos[di2 * 3] = d.wx - dist; volFx.pos[di2 * 3 + 1] = d.y; volFx.pos[di2 * 3 + 2] = d.z;
+      volFx.size[di2] = d.s0 * (1 + dk3 * 2.4);
+      volFx.tint[di2 * 4] = C_DUST.r; volFx.tint[di2 * 4 + 1] = C_DUST.g; volFx.tint[di2 * 4 + 2] = C_DUST.b;
+      volFx.tint[di2 * 4 + 3] = 0.55 * (1 - dk3) * Math.min(1, dk3 * 8);
+    }
+    var flashBase = ROCK_N * (TRAIL_N + 1);
+    for (i = 0; i < FLASH_N; i++) {
+      var f = flashes[i], fo = flashBase + i;
+      if (!f.on) { volFire.size[fo] = 0; continue; }
+      f.age += dt;
+      var fk = f.age / f.life;
+      if (fk >= 1) { f.on = false; volFire.size[fo] = 0; continue; }
+      volFire.pos[fo * 3] = f.wx - dist; volFire.pos[fo * 3 + 1] = f.y; volFire.pos[fo * 3 + 2] = f.z;
+      volFire.size[fo] = f.s0 * (0.6 + fk * 1.6);
+      volFire.tint[fo * 4] = C_FIRE.r; volFire.tint[fo * 4 + 1] = C_FIRE.g; volFire.tint[fo * 4 + 2] = C_FIRE.b;
+      volFire.tint[fo * 4 + 3] = 1 - fk;
+    }
+    var fountBase = flashBase + FLASH_N;
+    for (i = 0; i < FOUNT_N; i++) {
+      var ft2 = fountain[i], fto = fountBase + i;
+      if (!ft2.on) { volFire.size[fto] = 0; continue; }
+      ft2.age += dt;
+      var ftk = ft2.age / ft2.life;
+      if (ftk >= 1) { ft2.on = false; volFire.size[fto] = 0; continue; }
+      ft2.wx += ft2.vx * dt; ft2.y += ft2.vy * dt; ft2.z += ft2.vz * dt; ft2.vy -= 22 * dt;
+      volFire.pos[fto * 3] = ft2.wx - dist; volFire.pos[fto * 3 + 1] = ft2.y; volFire.pos[fto * 3 + 2] = ft2.z;
+      volFire.size[fto] = ft2.s0 * (1 - ftk * 0.5);
+      volFire.tint[fto * 4] = C_FIRE.r; volFire.tint[fto * 4 + 1] = C_FIRE.g; volFire.tint[fto * 4 + 2] = C_FIRE.b;
+      volFire.tint[fto * 4 + 3] = 0.9 * (1 - ftk);
+    }
+    var pxScale = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+    volFx.mat.uniforms.uScale.value = pxScale;
+    volFire.mat.uniforms.uScale.value = pxScale;
+    volFx.geo.attributes.position.needsUpdate = true;
+    volFx.geo.attributes.aSize.needsUpdate = true;
+    volFx.geo.attributes.aTint.needsUpdate = true;
+    volFire.geo.attributes.position.needsUpdate = true;
+    volFire.geo.attributes.aSize.needsUpdate = true;
+    volFire.geo.attributes.aTint.needsUpdate = true;
+
+    shakeAmt *= Math.exp(-dt * 4.5);
+    thudTimer -= dt;
+  }
+
+  /* ------------------------------------------------------------------ */
   /* batched glow billboards (one draw call for all valley lights)       */
   /* ------------------------------------------------------------------ */
 
@@ -3964,6 +4583,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (camPos.y < gh + 1.3) camPos.y = lerp(camPos.y, gh + 1.3, smooth(0.5, 0, camPos.y - gh));
     }
     camera.position.copy(camPos);
+    // the ground jumps when a meteor lands: a short, decaying jitter
+    if (shakeAmt > 0.002 && !reduceMotion) {
+      camera.position.x += Math.sin(t * 47.3) * 0.3 * shakeAmt;
+      camera.position.y += Math.sin(t * 53.9 + 1.3) * 0.28 * shakeAmt;
+      camera.position.z += Math.sin(t * 41.7 + 2.1) * 0.22 * shakeAmt;
+    }
     camera.lookAt(camLook);
     camera.fov = lerp(camera.fov, desiredFov, cd);
     camera.updateProjectionMatrix();
@@ -4066,7 +4691,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   /* audio (procedural, off by default)                                  */
   /* ------------------------------------------------------------------ */
 
-  var aWaveG = null, aGustG = null;
+  var aWaveG = null, aGustG = null, aVolG = null;
   var aCtx = null, aMaster = null, aNoise = null, aOn = false;
   var aRainG = null, aHailG = null, aRumF = null, aWindG = null, aEchoWet = null;
   var aWxTimer = 0, aHailTimer = 0;
@@ -4167,6 +4792,16 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     gust.connect(gustF); gustF.connect(gustG); gustG.connect(aMaster);
     gust.start(); glfo.start();
     aGustG = gustG;
+
+    // volcano rumble (gain follows the eruption)
+    var vol = aCtx.createBufferSource();
+    vol.buffer = aNoise; vol.loop = true;
+    var volF = aCtx.createBiquadFilter();
+    volF.type = 'lowpass'; volF.frequency.value = 150;
+    var volG = aCtx.createGain(); volG.gain.value = 0;
+    vol.connect(volF); volF.connect(volG); volG.connect(aMaster);
+    vol.start();
+    aVolG = volG;
     return true;
   }
 
@@ -4190,6 +4825,57 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     aEchoWet.gain.setTargetAtTime(0.35 * tunnelViewF, t0, 0.25);
     aWaveG.gain.setTargetAtTime(0.07 * waveAmt * (1 - tunnelViewF * 0.8), t0, 0.8);
     aGustG.gain.setTargetAtTime(0.05 * gustAmt * (1 - tunnelViewF * 0.8), t0, 0.8);
+    aVolG.gain.setTargetAtTime(0.2 * eruptF * (1 - tunnelViewF * 0.7), t0, 0.35);
+  }
+
+  // a meteor hitting the ground: low thump plus a burst of filtered noise
+  function impactThud() {
+    if (!aCtx || !aOn) return;
+    var t0 = aCtx.currentTime;
+    var src = aCtx.createBufferSource();
+    src.buffer = aNoise;
+    var f = aCtx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 300 + Math.random() * 220;
+    var g = aCtx.createGain();
+    g.gain.setValueAtTime(0.2, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
+    src.connect(f); f.connect(g); g.connect(aMaster);
+    src.start(t0); src.stop(t0 + 0.55);
+    var o = aCtx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(96, t0);
+    o.frequency.exponentialRampToValueAtTime(36, t0 + 0.42);
+    var og = aCtx.createGain();
+    og.gain.setValueAtTime(0.26, t0);
+    og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.46);
+    o.connect(og); og.connect(aMaster);
+    o.start(t0); o.stop(t0 + 0.5);
+  }
+
+  // the vent blowing: a longer, deeper boom
+  function eruptionBoom() {
+    if (!aCtx || !aOn) return;
+    var t0 = aCtx.currentTime;
+    var src = aCtx.createBufferSource();
+    src.buffer = aNoise;
+    var f = aCtx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 240;
+    var g = aCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.34, t0 + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.8);
+    src.connect(f); f.connect(g); g.connect(aMaster);
+    src.start(t0); src.stop(t0 + 1.9);
+    var o = aCtx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(70, t0);
+    o.frequency.exponentialRampToValueAtTime(30, t0 + 1.1);
+    var og = aCtx.createGain();
+    og.gain.setValueAtTime(0.0001, t0);
+    og.gain.exponentialRampToValueAtTime(0.32, t0 + 0.06);
+    og.gain.exponentialRampToValueAtTime(0.001, t0 + 1.3);
+    o.connect(og); og.connect(aMaster);
+    o.start(t0); o.stop(t0 + 1.4);
   }
 
   function hailTick() {
@@ -4947,6 +5633,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     mix3(hemi.color, HEMI_SN, HEMI_SD, dayF, CLOUD_K, dk * 0.4);
     mix3(hemi.groundColor, HEMI_GN, HEMI_GD, dayF, FOG_K, dk * 0.4);
     hemi.intensity = (lerp(1.0, 1.75, dayF) * (1 - wx.fog * 0.25) + duskF * 0.15) * (1 - tunnelViewF * 0.85);
+    if (eruptF > 0.01) {
+      // the eruption throws a warm cast over the whole valley
+      hemi.color.lerp(VOLC_HEMI, eruptF * 0.18);
+      scene.fog.color.lerp(VOLC_FOG, eruptF * 0.16);
+    }
     renderer.toneMappingExposure = (lerp(1.18, 1.12, dayF) + duskF * 0.05) * (1 - tunnelViewF * 0.22);
     if (tunnelViewF > 0.01) {
       scene.fog.color.lerp(TUNNEL_FOG, tunnelViewF * 0.9);
@@ -4995,6 +5686,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     darkMat.color.setScalar(1 + dayF * 0.85 + duskF * 0.15);
     snowColU.value.copy(C_SNOW).multiplyScalar(1 + nightF * 1.5 + dayF * 0.4);
     groundSnowU.value = snowAcc * 0.85;
+    trackSnowU.value = snowAcc;
+    trackSnow.visible = snowAcc > 0.02;
+    trackSnowMat.color.copy(snowColU.value);
     stoneSnowU.value = snowAcc * 0.6;
 
     snowCapMat.opacity = snowAcc;
@@ -5203,6 +5897,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // global dimming & echo only when the viewer is inside the bore
     var camIn = Math.abs(camera.position.x - tunnelX) < 39 && Math.abs(camera.position.z) < 4.2 && camera.position.y > 0.5 && camera.position.y < 6.8;
     tunnelViewF = approach(tunnelViewF, camIn ? tunnelF : 0, dt / 0.6, dt / 0.6);
+    updateVolcano(dt, t);
 
     // station-stop state machine: cruise -> brake -> dwell -> depart
     var haltX = stopPending ? haltTargetW - dist : -1000;
@@ -5252,6 +5947,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
     }
     var v = SPEED * speedMul * speedF;
+    tunXU.value = tunnelX;
+    plowWaveU.value = clamp(speedF, 0, 1);
 
     // sliding doors follow doorT
     for (var dr = 0; dr < doors.length; dr++) {
@@ -5482,6 +6179,28 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       sm.sprite.material.opacity = lerp(0.42, 0.28, nightF) * (1 - k) * Math.min(1, k * 6);
     }
 
+    // snow thrown aside by the cowcatcher (only while the train is moving)
+    if (snowAcc > 0.25 && speedF > 0.15 && !reduceMotion) {
+      sprayAcc += dt * 16 * speedF * snowAcc;
+      while (sprayAcc > 1) { sprayAcc -= 1; sprayPuff(); }
+    }
+    for (var spq = 0; spq < snowSpray.length; spq++) {
+      var sq = snowSpray[spq];
+      if (!sq.active) continue;
+      sq.age += dt;
+      var sk = sq.age / sq.life;
+      if (sk >= 1) { sq.active = false; sq.sprite.visible = false; continue; }
+      sq.vx += (-v * 0.9 - sq.vx) * dt * 1.4;
+      sq.vy -= 5.5 * dt;
+      sq.sprite.position.x += sq.vx * dt;
+      sq.sprite.position.y = Math.max(0.3, sq.sprite.position.y + sq.vy * dt);
+      sq.sprite.position.z += sq.vz * dt;
+      sq.vz *= (1 - dt * 1.2);
+      var ssc = sq.size + sk * 1.9;
+      sq.sprite.scale.set(ssc, ssc, 1);
+      sq.sprite.material.opacity = 0.5 * (1 - sk) * Math.min(1, sk * 8);
+    }
+
     // lamp & window shimmer, driven by the time-of-day light schedules
     var flick = 1 + Math.sin(t * 7.3) * 0.04 + Math.sin(t * 11.7 + 1.2) * 0.03;
     lampBulbMat.emissiveIntensity = 2.2 * lampF * flick;
@@ -5581,6 +6300,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   // world materials bend during curve transitions (train materials do not)
   [railMat, darkMat, lampBulbMat, sigRedMat, sigGreenMat, ridgeMat, villageWinMat, puddleMat, hailSpeckMat, litterMat, snowCapMat, tunnelBulbMat].forEach(bendify);
+  // the deck's snow sheet is cut open behind the cowcatcher too, so the plowed
+  // channel shows real ballast instead of a white slab under the sleepers
+  (function () {
+    var prevOBC = snowCapMat.onBeforeCompile, prevKey = snowCapMat.customProgramCacheKey;
+    snowCapMat.onBeforeCompile = function (shader) {
+      prevOBC(shader);
+      shader.uniforms.uPlowX = plowXU;
+      shader.uniforms.uTunX = tunXU;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uPlowX;\nuniform float uTunX;\nvarying float vCapKeep;')
+        .replace('#include <begin_vertex>', [
+          '#include <begin_vertex>',
+          'vec4 cScn = vec4(transformed, 1.0);',
+          '#ifdef USE_INSTANCING',
+          '  cScn = instanceMatrix * cScn;',
+          '#endif',
+          'cScn = modelMatrix * cScn;',
+          'vCapKeep = 1.0 - (1.0 - smoothstep(1.25, 2.0, abs(cScn.z))) * (1.0 - smoothstep(uPlowX - 2.5, uPlowX + 1.5, cScn.x)) * smoothstep(38.0, 44.0, abs(cScn.x - uTunX));'
+        ].join('\n'));
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vCapKeep;')
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a *= vCapKeep;');
+    };
+    snowCapMat.customProgramCacheKey = function () { return prevKey() + '-deckcap'; };
+  })();
 
   function animate() {
     if (document.hidden) { rafId = 0; return; }
