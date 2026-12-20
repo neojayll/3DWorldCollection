@@ -1328,17 +1328,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   // single shadow-casting key light that crossfades between moon and sun
   var keyLight = new THREE.DirectionalLight(new THREE.Color('#b8c4f0'), 2.2);
-  keyLight.position.copy(MOON_DIR).multiplyScalar(80);
+  keyLight.position.copy(MOON_DIR).multiplyScalar(150);
   keyLight.castShadow = true;
   keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.camera.left = -48;
-  keyLight.shadow.camera.right = 48;
-  keyLight.shadow.camera.top = 40;
-  keyLight.shadow.camera.bottom = -30;
-  keyLight.shadow.camera.near = 10;
-  keyLight.shadow.camera.far = 220;
+  // the whole 80 m train + the nearest viaduct span must stay inside the map at
+  // every sun azimuth; the ortho camera only adopts these bounds once its
+  // projection matrix is rebuilt (three never does it for shadow cameras)
+  keyLight.shadow.camera.left = -95;
+  keyLight.shadow.camera.right = 95;
+  keyLight.shadow.camera.top = 70;
+  keyLight.shadow.camera.bottom = -55;
+  keyLight.shadow.camera.near = 5;
+  keyLight.shadow.camera.far = 360;
+  keyLight.shadow.camera.updateProjectionMatrix();
   keyLight.shadow.bias = -0.0004;
-  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.normalBias = 0.05;
   scene.add(keyLight);
   scene.add(keyLight.target);
   // applied on load and whenever the user picks another tier (no reload needed)
@@ -1505,7 +1509,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   var viaduct = new THREE.InstancedMesh(segGeo, stoneMat, NSEG);
   viaduct.name = 'viaduct';
+  viaduct.castShadow = true;
   viaduct.receiveShadow = true;
+  viaduct.customDepthMaterial = worldDepthMat;
   (function () {
     var m = new THREE.Matrix4();
     for (var i = 0; i < NSEG; i++) {
@@ -1522,6 +1528,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var rail = new THREE.Mesh(new THREE.BoxGeometry(TRACK_HALF * 2, 0.14, 0.12, TRACK_HALF * 2 / 3, 1, 1), railMat);
     rail.position.set(0, 0.43, z);
     rail.name = 'rail';
+    rail.castShadow = true;
+    rail.customDepthMaterial = worldDepthMat;
     scene.add(rail);
   });
 
@@ -1531,6 +1539,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var sleeperGeo = facetColors(new THREE.BoxGeometry(0.55, 0.14, 2.7), '#2e241c', '#3c3026', function () { return rnd(); });
   var sleepers = new THREE.InstancedMesh(sleeperGeo, darkMat, SLEEPERS);
   sleepers.name = 'sleepers';
+  sleepers.castShadow = true;
+  sleepers.receiveShadow = true;
+  sleepers.customDepthMaterial = worldDepthMat;
   (function () {
     var m = new THREE.Matrix4();
     for (var i = 0; i < SLEEPERS; i++) {
@@ -1694,6 +1705,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return mergeGeos(parts);
   })();
   var lampPosts = new THREE.InstancedMesh(lampPostGeo, darkMat, LAMPS);
+  lampPosts.castShadow = true;
+  lampPosts.customDepthMaterial = worldDepthMat;
   var lampBulbGeo = new THREE.SphereGeometry(0.13, 8, 6);
   var lampBulbMat = new THREE.MeshStandardMaterial({ color: '#3a2410', emissive: '#ffb37a', emissiveIntensity: 2.2 });
   var lampBulbs = new THREE.InstancedMesh(lampBulbGeo, lampBulbMat, LAMPS);
@@ -1735,6 +1748,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return mergeGeos(parts);
   })();
   var telegraph = new THREE.InstancedMesh(telegraphGeo, darkMat, POLES);
+  telegraph.castShadow = true;
+  telegraph.customDepthMaterial = worldDepthMat;
   (function () {
     var m = new THREE.Matrix4();
     for (var i = 0; i < POLES; i++) { m.makeTranslation(i * 24 - TRACK_HALF, 0, -3.62); telegraph.setMatrixAt(i, m); }
@@ -1753,6 +1768,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return mergeGeos(parts);
   })();
   var signalPosts = new THREE.InstancedMesh(signalPostGeo, darkMat, SIGNALS);
+  signalPosts.castShadow = true;
+  signalPosts.customDepthMaterial = worldDepthMat;
   var sigRedMat = new THREE.MeshStandardMaterial({ color: '#2a0a0a', emissive: '#ff5a4a', emissiveIntensity: 2.0 });
   var sigGreenMat = new THREE.MeshStandardMaterial({ color: '#0a2a14', emissive: '#5aff8a', emissiveIntensity: 1.6 });
   var sigRed = new THREE.InstancedMesh(new THREE.CircleGeometry(0.09, 8), sigRedMat, SIGNALS);
@@ -1800,6 +1817,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     add(box(0.55, 0.55, 0.55, 6.9, 1.17, 5.9), '#3e3024', '#4e4034');
     var mesh = new THREE.Mesh(mergeGeos(parts), stoneMat);
     mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    mesh.customDepthMaterial = worldDepthMat;
     haltGroup.add(mesh);
     var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), lampBulbMat);
     bulb.position.set(-5.36, 3.12, 5.6); haltGroup.add(bulb);
@@ -2166,13 +2185,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     rock.translate(x, baseY(z) + s * 0.2, z);
     parts.push(facetColors(rock, ca || '#5c5c64', cb || '#6e6e76', function () { return rnd(); }));
   }
-  function fieldParts(parts, gH, fx, fz, w, d, ca, cb) {
+  function fieldParts(ctx, gH, fx, fz, w, d, ca, cb) {
     var fg = new THREE.PlaneGeometry(w, d, 3, 3);
     fg.rotateX(-Math.PI / 2);
     var fp = fg.attributes.position;
     for (var i = 0; i < fp.count; i++) fp.setY(i, gH(fx + fp.getX(i), fz + fp.getZ(i)) + 0.06);
     fg.translate(fx, 0, fz);
-    parts.push(facetColors(fg, ca, cb, function () { return rnd(); }));
+    // field planes hug the ground: keep them out of the shadow-casting prop mesh
+    // so they never shadow the soil right under themselves
+    ctx.flat.push(facetColors(fg, ca, cb, function () { return rnd(); }));
   }
   function sheepParts(parts, gH, x, z) {
     var body2 = new THREE.IcosahedronGeometry(0.34, 0);
@@ -2300,7 +2321,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       blades.push(facetColors(bl, '#6a4a3a', '#7a5a48', function () { return rnd(); }));
     }
     blades.push(facetColors(new THREE.SphereGeometry(0.22, 8, 6), '#2a2a30', '#3a3a42', function () { return rnd(); }));
-    rotor.add(new THREE.Mesh(mergeGeos(blades), stoneMat));
+    var rotorMesh = new THREE.Mesh(mergeGeos(blades), stoneMat);
+    rotorMesh.castShadow = true;
+    rotorMesh.customDepthMaterial = worldDepthMat;
+    rotor.add(rotorMesh);
     ctx.group.add(rotor);
     windmillRotors.push(rotor);
     var wg2 = addBGlow(x, wy + 2.2, z + 1.6, 2.2, 0.32, '#ffb37a', ctx.group);
@@ -2353,8 +2377,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     else if (variant === 2) { cluster(3, -58, -46, 1); cluster(1, 20, 28, -1); }
     else cluster(4, -70, -50, 1);
-    fieldParts(parts, gH, rand(x0 + 4, x0 + 14), rand(18, 30), rand(7, 11), rand(5, 8), '#7a6a30', '#8a7a3c');
-    fieldParts(parts, gH, rand(x1 - 14, x1 - 4), rand(20, 34), rand(6, 10), rand(5, 8), '#4a6a2c', '#5a7a36');
+    fieldParts(ctx, gH, rand(x0 + 4, x0 + 14), rand(18, 30), rand(7, 11), rand(5, 8), '#7a6a30', '#8a7a3c');
+    fieldParts(ctx, gH, rand(x1 - 14, x1 - 4), rand(20, 34), rand(6, 10), rand(5, 8), '#4a6a2c', '#5a7a36');
     for (var hs = 0; hs < Math.round(2 * kk); hs++) {
       var hx2 = rx(), hz2 = rand(14, 36);
       var hay = new THREE.ConeGeometry(0.7, 1.1, 6);
@@ -2392,7 +2416,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     grassParts(parts, gH, ctx, x0, x1, Math.round(900 * kk), '#456f2c', '#71933f');
     for (var f = 0; f < Math.round(10 * kk); f++) {
       var fz = rnd() < 0.65 ? rand(-66, -16) : rand(14, 66);
-      fieldParts(parts, gH, rx(), fz, rand(8, 15), rand(6, 12), cols[Math.floor(rnd() * 6)], cols[Math.floor(rnd() * 6)]);
+      fieldParts(ctx, gH, rx(), fz, rand(8, 15), rand(6, 12), cols[Math.floor(rnd() * 6)], cols[Math.floor(rnd() * 6)]);
     }
     for (var hs = 0; hs < Math.round(6 * kk); hs++) {
       var hx = rx(), hz = rnd() < 0.65 ? rand(-60, -16) : rand(14, 60);
@@ -2426,7 +2450,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // terraced strips on the far slope
     for (var te = 0; te < Math.round(3 * kk); te++) {
       var tz = -34 - te * 7;
-      fieldParts(parts, gH, rx(), tz, rand(8, 14), 3.2, '#4a6a2c', '#5a7a36');
+      fieldParts(ctx, gH, rx(), tz, rand(8, 14), 3.2, '#4a6a2c', '#5a7a36');
     }
     // dry stone wall
     var wz = rand(16, 30), wx0 = rand(x0 + 3, x1 - 10);
@@ -2741,7 +2765,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       return corridorH(h, wx, z);
     };
     _tileGH = gH;
-    var ctx = { idx: idx, w: w, group: group, parts: parts, winParts: winParts, grass: [], gH: gH };
+    var ctx = { idx: idx, w: w, group: group, parts: parts, flat: [], winParts: winParts, grass: [], gH: gH };
 
     // ground mesh, per-vertex biome blend. 24 x 84 segments over 48 x 420 m is a
     // 2 m x 5 m grid: fine enough for the shortest wavelength in profileH, so the
@@ -2848,7 +2872,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         }
       }
     }
-    if (wq.length || outW.length) group.add(new THREE.Mesh(mergeGeos(wq.concat(outW)), riverMat));
+    if (wq.length || outW.length) {
+      var waterMesh = new THREE.Mesh(mergeGeos(wq.concat(outW)), riverMat);
+      waterMesh.receiveShadow = true;
+      group.add(waterMesh);
+    }
 
     // ground-level track: embankment spans clipped to exact region boundaries, and a
     // masonry abutment precisely at each bridge↔ground flip so deck and bed meet flush
@@ -2883,7 +2911,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var merged = new THREE.Mesh(mergeGeos(parts), groundMat);
       merged.name = 'tile';
       merged.receiveShadow = true;
+      merged.castShadow = true;
+      merged.customDepthMaterial = worldDepthMat;
       group.add(merged);
+    }
+    if (ctx.flat.length) {
+      var flatMesh = new THREE.Mesh(mergeGeos(ctx.flat), groundMat);
+      flatMesh.name = 'fields';
+      flatMesh.receiveShadow = true;
+      group.add(flatMesh);
     }
     if (ctx.grass.length) {
       var grassMesh = new THREE.Mesh(mergeGeos(ctx.grass), grassMat);
@@ -5635,6 +5671,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   ]);
   var deckCaps = new THREE.InstancedMesh(deckCapGeo, snowCapMat, NSEG);
   deckCaps.frustumCulled = false; deckCaps.visible = false;
+  deckCaps.receiveShadow = true;
   (function () {
     var m = new THREE.Matrix4();
     for (var i = 0; i < NSEG; i++) { m.makeTranslation(i * SEG - TRACK_HALF, 0, 0); deckCaps.setMatrixAt(i, m); }
@@ -6093,7 +6130,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     moonLight.intensity = 0.5 * nightF * (1 - wx.fog * 0.6) * (1 - tunnelViewF * 0.9);
     // one shadow-casting key light glides from moon to sun (no hard shadow swap)
     keyDir.copy(moonDir).lerp(sunDir, dayF).normalize();
-    keyLight.position.copy(keyDir).multiplyScalar(80);
+    keyLight.position.copy(keyDir).multiplyScalar(150);
     keyLight.color.copy(KEY_MOON).lerp(sunLight.color, dayF);
     keyLight.intensity = lerp(1.7 * nightF * (1 - wx.fog * 0.6), 2.9 * dayF * sunAtten, dayF) * (1 - tunnelViewF * 0.9);
     warmFill.intensity = (0.35 * nightF + duskF * 0.45) * (1 - tunnelViewF * 0.8);
