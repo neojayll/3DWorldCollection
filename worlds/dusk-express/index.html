@@ -1102,6 +1102,44 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     [0.72, 'rgba(255,255,255,0.09)'], [1, 'rgba(255,255,255,0)']
   ]);
 
+  // chunky snow plume: overlapping soft billows plus bright grains, so a scaled
+  // sprite reads as erupting snow rather than fog
+  var plowTex = (function () {
+    var size = 256, c = document.createElement('canvas');
+    c.width = c.height = size;
+    var ctx = c.getContext('2d');
+    var g = ctx.createRadialGradient(128, 128, 6, 128, 128, 126);
+    g.addColorStop(0, 'rgba(255,255,255,0.85)');
+    g.addColorStop(0.45, 'rgba(255,255,255,0.42)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    for (var i = 0; i < 46; i++) {
+      var a = rnd() * 6.283, rr = Math.pow(rnd(), 0.6) * 92;
+      var bx = 128 + Math.cos(a) * rr, by = 128 + Math.sin(a) * rr * 0.9;
+      var br = 12 + rnd() * 26;
+      var bg = ctx.createRadialGradient(bx, by, 0, bx, by, br);
+      var al = 0.22 + rnd() * 0.3;
+      bg.addColorStop(0, 'rgba(255,255,255,' + al.toFixed(3) + ')');
+      bg.addColorStop(0.6, 'rgba(255,255,255,' + (al * 0.45).toFixed(3) + ')');
+      bg.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = bg;
+      ctx.fillRect(bx - br, by - br, br * 2, br * 2);
+    }
+    for (var j = 0; j < 110; j++) {
+      var ja = rnd() * 6.283, jr = Math.pow(rnd(), 0.7) * 104;
+      var jx = 128 + Math.cos(ja) * jr, jy = 128 + Math.sin(ja) * jr;
+      var js = 1 + rnd() * 3.4;
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.45 + rnd() * 0.5).toFixed(3) + ')';
+      ctx.beginPath();
+      ctx.arc(jx, jy, js, 0, 6.283);
+      ctx.fill();
+    }
+    var tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  })();
+
   var moonTex = (function () {
     var size = 256, c = document.createElement('canvas');
     c.width = c.height = size;
@@ -1565,18 +1603,26 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     'uniform float uTunX;',
     'float tsSnow(vec2 p) {',
     '  float az = abs(p.y);',
+    '  float wx = p.x + uDist;',                       // world phase: chunks stream past with the ground
     '  float base = 0.18 - 0.85 * smoothstep(2.6, 3.55, az);',
     '  float crown = 0.52 * (1.0 - smoothstep(0.9, 2.4, az)) + 0.18 * (1.0 - smoothstep(2.0, 3.1, az));',
-    '  float lump = 0.08 * sin(p.x * 1.9 + 0.6) * sin(p.x * 0.71) * smoothstep(0.5, 1.7, az);',
+    '  float lump = 0.10 * sin(wx * 1.9 + 0.6) * sin(wx * 0.71) + 0.07 * sin(wx * 3.3 - 1.2) * smoothstep(0.5, 1.7, az);',
     '  float behind = 1.0 - smoothstep(uPlowX - 2.2, uPlowX + 2.2, p.x);',
     '  float chan = 1.0 - smoothstep(1.55, 2.2, az);',
-    '  float bermW = 0.78 + 0.55 * sin(p.x * 1.63 + 0.4) * sin(p.x * 0.57 + 1.1);',
-    '  float bd = (az - 2.62) / 0.50;',
-    '  float berm = exp(-bd * bd) * bermW * 1.45;',
-    '  float plowed = crown * (1.0 - chan) * 0.30 + berm;',
+    // churned clumps: lumpy berm walls of flung snow and tumbled chunks at the trench rim
+    '  float clodN = 0.5 + 0.5 * sin(wx * 2.9 + az * 1.7) * sin(wx * 1.31 - az * 0.9 + 1.4);',
+    '  float clodN2 = 0.5 + 0.5 * sin(wx * 4.3 - 0.7) * sin(wx * 2.1 + az * 2.3);',
+    '  float bermW = 0.62 + 0.5 * sin(wx * 1.63 + 0.4) * sin(wx * 0.57 + 1.1) + 0.55 * (clodN - 0.5);',
+    '  float bermZ = 2.62 + 0.26 * sin(wx * 0.83 + 0.5) + 0.14 * sin(wx * 2.3 - 1.1);',
+    '  float bd = (az - bermZ) / 0.60;',
+    '  float berm = exp(-bd * bd) * (1.05 + 0.95 * bermW);',
+    '  float rim = (1.0 - smoothstep(0.0, 0.9, abs(az - (2.0 + 0.32 * sin(wx * 1.1 + 1.9))))) * smoothstep(0.2, 0.8, clodN);',
+    '  rim *= 0.3 + 0.7 * clodN2;',
+    '  float plowed = crown * (1.0 - chan) * 0.30 + berm + rim * 0.9;',
     '  float h = mix(crown + lump, plowed, behind);',
-    '  float wd = (p.x - uPlowX - 0.35) / 1.15;',
-    '  h += exp(-wd * wd) * (1.0 - smoothstep(1.5, 3.0, az)) * 1.15 * uWave;',
+    // the bow wave curls up ahead of the cowcatcher like a breaking snow wall
+    '  float wd = (p.x - uPlowX - 0.35) / 1.25;',
+    '  h += exp(-wd * wd) * (1.0 - smoothstep(1.5, 3.0, az)) * (1.5 + 0.5 * clodN) * uWave;',
     '  float chanClear = behind * chan;',
     '  float bare = base * (1.0 - 0.86 * chanClear);',
     '  h *= 1.0 - 0.95 * chanClear;',
@@ -1602,14 +1648,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       shader.uniforms.uWave = plowWaveU;
       shader.uniforms.uTunX = tunXU;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\n' + TRACKSNOW_COMMON)
+        .replace('void main() {', TRACKSNOW_COMMON + '\nvoid main() {')
         .replace('#include <beginnormal_vertex>', TRACKSNOW_NORMAL + '\n#include <beginnormal_vertex>\nobjectNormal = tsN;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y = tsY;');
     };
     trackSnowMat.customProgramCacheKey = function () { return prevKey() + '-tracksnow'; };
   })();
   var trackSnow = (function () {
-    var NX = Math.round(TRACK_HALF * 2 / 2), NZ = 30, zMax = 3.55;
+    var NX = Math.round(TRACK_HALF * 2 / 1), NZ = 30, zMax = 3.55;
     var pos = [], nor = [], idx = [];
     for (var i = 0; i <= NX; i++) {
       var x = -TRACK_HALF + i * (TRACK_HALF * 2 / NX);
@@ -1635,15 +1681,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     return m;
   })();
 
-  // snow thrown aside by the cowcatcher
+  // snow thrown aside by the cowcatcher: a dense jet at the nose plus a fanning
+  // crest that billows up past the boiler and streams back over the front of the loco
   var snowSpray = [];
   var sprayGroup = new THREE.Group();
   scene.add(sprayGroup);
-  for (var spi = 0; spi < 40; spi++) {
-    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: '#fbfdff', transparent: true, opacity: 0, depthWrite: false, fog: true }));
+  var SPRAY_N = 76;
+  for (var spi = 0; spi < SPRAY_N; spi++) {
+    var sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: plowTex, color: '#fbfdff', transparent: true, opacity: 0, depthWrite: false, fog: true }));
     sp.visible = false;
     sprayGroup.add(sp);
-    snowSpray.push({ sprite: sp, age: 0, life: 0, vx: 0, vy: 0, vz: 0, zr: 0, size: 1, active: false });
+    snowSpray.push({ sprite: sp, age: 0, life: 0, vx: 0, vy: 0, vz: 0, zr: 0, grow: 4, grav: 6.5, spin: 0, peak: 0.95, active: false });
   }
   var sprayCursor = 0, sprayAcc = 0;
   function sprayPuff() {
@@ -1651,27 +1699,54 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     sprayCursor = (sprayCursor + 1) % snowSpray.length;
     q.active = true;
     q.age = 0;
-    q.life = rand(0.95, 1.7);
     q.sprite.visible = true;
-    var side = rnd() < 0.5 ? -1 : 1;
-    q.zr = side * rand(0.45, 1.25);
-    q.sprite.position.set(plowXU.value - 0.5 + rand(-0.5, 0.3), rand(0.55, 0.85), q.zr);
-    q.vx = -SPEED * 0.4;
-    q.vy = rand(2.4, 5.2);
-    q.vz = side * rand(3.0, 9.2);
-    q.size = rand(1.0, 1.85);
+    var side = rnd() < 0.5 ? -1 : 1, kind = rnd();
+    if (kind < 0.45) {            // dense core hugging the cowcatcher
+      q.life = rand(0.85, 1.5);
+      q.zr = side * rand(0.05, 0.95);
+      q.sprite.position.set(plowXU.value - 0.2 + rand(-0.5, 0.5), rand(0.45, 1.0), q.zr);
+      q.vx = -SPEED * (0.12 + rnd() * 0.24);
+      q.vy = rand(3.2, 7.6);
+      q.vz = side * rand(1.4, 6.2);
+      q.size = rand(1.35, 2.35);
+      q.grow = 4.4;
+      q.grav = 7.2;
+    } else if (kind < 0.8) {      // high crest fanning outward
+      q.life = rand(1.1, 1.85);
+      q.zr = side * rand(0.5, 1.55);
+      q.sprite.position.set(plowXU.value - 0.1 + rand(-0.4, 0.5), rand(0.7, 1.15), q.zr);
+      q.vx = -SPEED * (0.24 + rnd() * 0.28);
+      q.vy = rand(4.6, 9.4);
+      q.vz = side * rand(3.4, 9.6);
+      q.size = rand(1.8, 3.0);
+      q.grow = 5.2;
+      q.grav = 6.0;
+    } else {                      // low rolling side billows
+      q.life = rand(0.7, 1.25);
+      q.zr = side * rand(0.4, 1.3);
+      q.sprite.position.set(plowXU.value - 0.3 + rand(-0.5, 0.4), rand(0.4, 0.75), q.zr);
+      q.vx = -SPEED * (0.14 + rnd() * 0.22);
+      q.vy = rand(1.4, 3.4);
+      q.vz = side * rand(4.2, 9.8);
+      q.size = rand(1.2, 2.0);
+      q.grow = 3.6;
+      q.grav = 5.2;
+    }
+    q.spin = rand(-1.6, 1.6);
+    q.sprite.material.rotation = rand(0, 6.28);
   }
-  // heavier snow clods flung from the cowcatcher, tumbling and dropping back
-  var CLOD_N = 48;
-  var clodMat = new THREE.MeshStandardMaterial({ color: '#eef3fb', roughness: 0.9, flatShading: true, emissive: '#8c98b0', emissiveIntensity: 0.8 });
-  var clodMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.27, 0), clodMat, CLOD_N);
+  // heavier snow clods flung from the cowcatcher: irregular chunks that tumble
+  // up into the plume, arc outward and bounce once or twice before settling
+  var CLOD_N = 112;
+  var clodMat = new THREE.MeshStandardMaterial({ color: '#eef3fb', roughness: 0.9, flatShading: true, emissive: '#8c98b0', emissiveIntensity: 0.55 });
+  var clodMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.3, 0), clodMat, CLOD_N);
   clodMesh.name = 'snowClods';
   clodMesh.frustumCulled = false;
   clodMesh.castShadow = false;
   clodMesh.count = 0;
   scene.add(clodMesh);
   var snowClods = [];
-  for (var cli = 0; cli < CLOD_N; cli++) snowClods.push({ age: 0, life: 0, x: 0, y: 0, zr: 0, vx: 0, vy: 0, vz: 0, s: 1, ang: 0, spin: 0, ax: 0, az: 0, active: false });
+  for (var cli = 0; cli < CLOD_N; cli++) snowClods.push({ age: 0, life: 0, x: 0, y: 0, zr: 0, vx: 0, vy: 0, vz: 0, s: 1, sx: 1, sy: 1, sz: 1, ang: 0, spin: 0, ax: 0, az: 0, bounces: 0, active: false });
   var clodCursor = 0, clodAcc = 0;
   var _clodM = new THREE.Matrix4(), _clodQ = new THREE.Quaternion(), _clodE = new THREE.Euler();
   var _clodP = new THREE.Vector3(), _clodS = new THREE.Vector3();
@@ -1681,16 +1756,18 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var side = rnd() < 0.5 ? -1 : 1;
     q.active = true;
     q.age = 0;
-    q.life = rand(0.85, 1.45);
-    q.x = plowXU.value - 0.4 + rand(-0.5, 0.2);
-    q.y = rand(0.45, 0.85);
-    q.zr = side * rand(0.4, 1.4);
-    q.vx = -SPEED * (0.35 + rnd() * 0.25);
-    q.vy = rand(3.4, 7.4);
-    q.vz = side * rand(3.8, 10.5);
-    q.s = rand(0.7, 1.6);
+    q.bounces = 0;
+    q.life = rand(0.95, 1.75);
+    q.x = plowXU.value - 0.25 + rand(-0.6, 0.35);
+    q.y = rand(0.5, 1.1);
+    q.zr = side * rand(0.25, 1.5);
+    q.vx = -SPEED * (0.16 + rnd() * 0.42);
+    q.vy = rand(4.2, 10.2);
+    q.vz = side * rand(2.6, 10.2);
+    q.s = rand(0.6, 2.3);
+    q.sx = rand(0.7, 1.35); q.sy = rand(0.65, 1.2); q.sz = rand(0.7, 1.35);
     q.ang = rand(0, 6.28);
-    q.spin = rand(5, 12) * (rnd() < 0.5 ? -1 : 1);
+    q.spin = rand(5, 13) * (rnd() < 0.5 ? -1 : 1);
     q.ax = rand(-1, 1);
     q.az = rand(-1, 1);
   }
@@ -6659,9 +6736,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     // snow thrown aside by the cowcatcher (only while the train is moving)
     if (snowAcc > 0.25 && speedF > 0.15 && !reduceMotion) {
-      sprayAcc += dt * 46 * speedF * snowAcc;
+      sprayAcc += dt * 60 * speedF * snowAcc;
       while (sprayAcc > 1) { sprayAcc -= 1; sprayPuff(); }
-      clodAcc += dt * 38 * speedF * snowAcc;
+      clodAcc += dt * 56 * speedF * snowAcc;
       while (clodAcc > 1) { clodAcc -= 1; snowClod(); }
     }
     for (var spq = 0; spq < snowSpray.length; spq++) {
@@ -6670,16 +6747,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       sq.age += dt;
       var sk = sq.age / sq.life;
       if (sk >= 1) { sq.active = false; sq.sprite.visible = false; continue; }
-      sq.vx += (-v * 0.75 - sq.vx) * dt * 1.4;
-      sq.vy -= 6.0 * dt;
+      sq.vx += (-v * 0.74 - sq.vx) * dt * 1.6;
+      sq.vy -= sq.grav * dt;
       sq.sprite.position.x += sq.vx * dt;
       sq.sprite.position.y = Math.max(0.35, sq.sprite.position.y + sq.vy * dt);
-      sq.vz *= (1 - dt * 1.1);
+      sq.vz *= (1 - dt * 1.25);
       sq.zr += sq.vz * dt;
       sq.sprite.position.z = curveG(dist + sq.sprite.position.x) - curveG(dist) + sq.zr;
-      var ssc = sq.size + sk * 3.8;
+      var ssc = sq.size + Math.pow(sk, 0.65) * sq.grow;
       sq.sprite.scale.set(ssc, ssc, 1);
-      sq.sprite.material.opacity = 0.92 * (1 - sk * sk) * Math.min(1, sk * 9);
+      sq.sprite.material.opacity = 0.95 * (1 - sk * sk * sk) * Math.min(1, sk * 10);
+      sq.sprite.material.rotation += sq.spin * dt;
     }
     var clodLive = 0;
     for (var clk = 0; clk < snowClods.length; clk++) {
@@ -6688,19 +6766,30 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       cq.age += dt;
       var ck = cq.age / cq.life;
       if (ck >= 1) { cq.active = false; continue; }
-      cq.vx += (-v * 0.8 - cq.vx) * dt * 1.2;
-      cq.vy -= 9.5 * dt;
+      cq.vx += (-v * 0.78 - cq.vx) * dt * 1.3;
+      cq.vy -= 10.5 * dt;
       cq.x += cq.vx * dt;
       cq.y += cq.vy * dt;
       cq.vz *= (1 - dt * 0.9);
       cq.zr += cq.vz * dt;
-      if (cq.y < 0.34) { cq.y = 0.34; cq.vy = 0; cq.vz *= 0.4; }
+      if (cq.y < 0.38) {
+        cq.y = 0.38;
+        if (cq.vy < -1.8 && cq.bounces < 2) {
+          cq.vy = -cq.vy * 0.34;
+          cq.vz *= 0.55;
+          cq.vx += rand(-1.5, 1.5);
+          cq.spin *= 0.5;
+          cq.bounces++;
+        } else {
+          cq.vy = 0; cq.vz *= 0.35; cq.vx *= 0.5; cq.spin *= 0.2;
+        }
+      }
       cq.ang += cq.spin * dt;
       var cs2 = cq.s * Math.min(1, (1 - ck) * 4);
       _clodP.set(cq.x, cq.y, curveG(dist + cq.x) - curveG(dist) + cq.zr);
       _clodE.set(cq.ax * cq.ang, cq.ang * 0.7, cq.az * cq.ang);
       _clodQ.setFromEuler(_clodE);
-      _clodS.set(cs2, cs2 * 0.85, cs2);
+      _clodS.set(cs2 * cq.sx, cs2 * cq.sy, cs2 * cq.sz);
       _clodM.compose(_clodP, _clodQ, _clodS);
       clodMesh.setMatrixAt(clodLive, _clodM);
       clodLive++;
