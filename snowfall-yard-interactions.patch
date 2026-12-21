@@ -1,0 +1,845 @@
+diff --git a/worlds/snowfall-yard/index.html b/worlds/snowfall-yard/index.html
+index f41b7bf..58c6746 100644
+--- a/worlds/snowfall-yard/index.html
++++ b/worlds/snowfall-yard/index.html
+@@ -253,9 +253,15 @@
+         <button class="chip" type="button" data-event="roof">屋顶滑雪</button>
+         <button class="chip" type="button" data-event="gust">阵风</button>
+         <button class="chip" type="button" data-event="branch">枯枝坠落</button>
++        <button class="chip" type="button" data-event="snowman">堆雪人</button>
++        <button class="chip" type="button" data-event="fight">打雪仗</button>
++        <button class="chip" type="button" data-event="fire">点篝火</button>
++        <button class="chip" type="button" data-event="birds">惊飞山雀</button>
+       </div>
+       <div class="group" role="group" aria-label="工具">
+         <button class="chip tool" type="button" id="carveBtn" aria-pressed="false">指尖划雪</button>
++        <button class="chip tool" type="button" id="snowBtn" aria-pressed="false" aria-label="切换为大雪">大雪</button>
++        <button class="chip tool" type="button" id="lightBtn" aria-pressed="false" aria-label="熄灭屋里的灯">熄灯</button>
+         <button class="chip tool" type="button" id="pauseBtn" aria-pressed="false">暂停</button>
+         <button class="chip tool" type="button" id="resetBtn">铺平雪地</button>
+       </div>
+@@ -565,6 +571,31 @@ class SnowField {
+     this._sync(ix0, iz0, ix1, iz1, peak > 0.004 ? 10 : 0);
+   }
+ 
++  // 融化：把圆内的雪一点点化掉，留下压暗的湿痕（篝火用）
++  melt(cx, cz, r, amount) {
++    const ix0 = Math.max(0, Math.floor((cx - r + HALF) / CELL)), ix1 = Math.min(N - 1, Math.ceil((cx + r + HALF) / CELL));
++    const iz0 = Math.max(0, Math.floor((cz - r + HALF) / CELL)), iz1 = Math.min(N - 1, Math.ceil((cz + r + HALF) / CELL));
++    if (ix1 < ix0 || iz1 < iz0) return;
++    const S = this.snow, D = this.dist, r2 = r * r;
++    let removed = 0;
++    for (let iz = iz0; iz <= iz1; iz++) {
++      const dz = -HALF + (iz + 0.5) * CELL - cz;
++      for (let ix = ix0; ix <= ix1; ix++) {
++        const dx = -HALF + (ix + 0.5) * CELL - cx, d2 = dx * dx + dz * dz;
++        if (d2 >= r2) continue;
++        const i = iz * N + ix, f = 1 - d2 / r2;
++        const take = Math.min(S[i], amount * f);
++        if (take <= 0) continue;
++        S[i] -= take;
++        removed += take;
++        D[i] = Math.min(255, D[i] + Math.round(f * 70));
++      }
++    }
++    if (removed <= 0) return;
++    this.auxDirty = true;
++    this._sync(ix0, iz0, ix1, iz1, 10);
++  }
++
+   // 降雪：整体加厚，扰动痕迹随新雪覆盖而淡去
+   accumulate(amount) {
+     if (amount <= 0) return;
+@@ -1285,6 +1316,7 @@ function makeGlow(x, y, z, scale, opacity, parent) {
+ }
+ 
+ const obstacles = []; // 圆形障碍 { x, z, r, h, ref }
++const warmGlows = []; // 屋里屋外的暖色光晕，熄灯时一起暗下去
+ 
+ // ---- 小木屋 ----
+ const CABIN = { x: -3.5, z: -3.6, rot: 0.2 };
+@@ -1386,8 +1418,8 @@ const ROOF = (function () {
+ 
+   return { TH, sinT, cosT, slab, slabBase, down: new THREE.Vector3(0, -sinT, cosT), normal: new THREE.Vector3(0, cosT, sinT), eave: cosT * (a + snowLen / 2), yRidge, width: W + 0.5, len: snowLen };
+ })();
+-makeGlow(0.9, 1.65, 1.95, 2.8, 0.42, cabin);
+-makeGlow(2.4, 1.65, 0.1, 2.6, 0.36, cabin);
++warmGlows.push({ s: makeGlow(0.9, 1.65, 1.95, 2.8, 0.42, cabin), o: 0.42 });
++warmGlows.push({ s: makeGlow(2.4, 1.65, 0.1, 2.6, 0.36, cabin), o: 0.36 });
+ const windowLight = new THREE.PointLight(0xffb873, 5, 7.5, 2);
+ windowLight.position.set(0.9, 1.7, 2.4);
+ cabin.add(windowLight);
+@@ -1417,6 +1449,11 @@ const lampLight = new THREE.PointLight(0xffb066, 22, 14, 2);
+ lampLight.position.set(LAMP.x, lampY + 2.7, LAMP.z);
+ scene.add(lampLight);
+ const lampGlow = makeGlow(LAMP.x, lampY + 2.72, LAMP.z, 1.9, 0.5);
++warmGlows.push({ s: lampGlow, o: 0.5 });
++// 篝火的光：一直存在，只是没生火时强度为 0（避免运行中增删灯光导致材质重编译）
++const fireLight = new THREE.PointLight(0xff8a3c, 0, 11, 2);
++fireLight.position.set(0, 0.8, 2.6);
++scene.add(fireLight);
+ obstacles.push({ x: LAMP.x, z: LAMP.z, r: 0.2, h: 3 });
+ 
+ // ---- 松树 ----
+@@ -1566,7 +1603,7 @@ function worldToCabin(x, z, out) {
+ }
+ 
+ // ---------- 风 ----------
+-const wind = { x: 0.35, z: 0.12, ox: 0, oz: 0 };
++const wind = { x: 0.35, z: 0.12, ox: 0, oz: 0, bx: 0.35, bz: 0.12 };
+ 
+ // ---------- 飘落的雪花（GPU 驱动） ----------
+ const FLAKE_COUNT = 26000;
+@@ -1666,6 +1703,7 @@ const pSize = new Float32Array(PMAX), pAlpha = new Float32Array(PMAX);
+ const pLife = new Float32Array(PMAX), pMax = new Float32Array(PMAX), pVol = new Float32Array(PMAX);
+ const pKind = new Uint8Array(PMAX);
+ const pBright = new Float32Array(PMAX);  // 雪烟更白更亮
++const pTint = new Float32Array(PMAX * 3); // 逐颗染色：篝火的火星是暖橙色的
+ let pCount = 0;
+ 
+ const sprayUniforms = {
+@@ -1680,6 +1718,7 @@ sprayGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3).setUsage(TH
+ sprayGeo.setAttribute('aSize', new THREE.BufferAttribute(pSize, 1).setUsage(THREE.DynamicDrawUsage));
+ sprayGeo.setAttribute('aAlpha', new THREE.BufferAttribute(pAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+ sprayGeo.setAttribute('aBright', new THREE.BufferAttribute(pBright, 1).setUsage(THREE.DynamicDrawUsage));
++sprayGeo.setAttribute('aTint', new THREE.BufferAttribute(pTint, 3).setUsage(THREE.DynamicDrawUsage));
+ sprayGeo.setDrawRange(0, 0);
+ const sprayPoints = new THREE.Points(sprayGeo, new THREE.ShaderMaterial({
+   uniforms: sprayUniforms,
+@@ -1689,6 +1728,7 @@ const sprayPoints = new THREE.Points(sprayGeo, new THREE.ShaderMaterial({
+ attribute float aSize;
+ attribute float aAlpha;
+ attribute float aBright;
++attribute vec3 aTint;
+ uniform float uPx;
+ uniform vec3 uLampPos;
+ uniform vec3 uLampCol;
+@@ -1708,7 +1748,7 @@ void main() {
+   vec3 c = (uAmbient * 1.05 + uSunCol * 0.32) * (1.0 + aBright * 1.2);
+   vec3 dl = uLampPos - position;
+   c += uLampCol * (1.5 / (1.0 + dot(dl, dl) * 0.35));
+-  vCol = c;
++  vCol = c * aTint;
+ }`,
+   fragmentShader: `
+ varying float vAlpha;
+@@ -1727,22 +1767,25 @@ sprayPoints.frustumCulled = false;
+ sprayPoints.renderOrder = 6;
+ scene.add(sprayPoints);
+ 
+-function spawnParticle(x, y, z, vx, vy, vz, size, life, kind, vol) {
++function spawnParticle(x, y, z, vx, vy, vz, size, life, kind, vol, tint) {
+   if (pCount >= PMAX) return;
+   const i = pCount++, o = i * 3;
+   pPos[o] = x; pPos[o + 1] = y; pPos[o + 2] = z;
+   pVel[o] = vx; pVel[o + 1] = vy; pVel[o + 2] = vz;
+-  pSize[i] = size; pLife[i] = life; pMax[i] = life; pKind[i] = kind; pVol[i] = vol; pAlpha[i] = 0; pBright[i] = kind === 3 ? 1 : 0;
++  pSize[i] = size; pLife[i] = life; pMax[i] = life; pKind[i] = kind; pVol[i] = vol; pAlpha[i] = 0;
++  pBright[i] = kind === 3 ? 1 : 0;
++  if (tint) { pTint[o] = tint[0]; pTint[o + 1] = tint[1]; pTint[o + 2] = tint[2]; }
++  else { pTint[o] = 1; pTint[o + 1] = 1; pTint[o + 2] = 1; }
+ }
+ 
+ // 以 (vx,vy,vz) 为中心速度向四周喷出 n 颗
+-function spray(x, y, z, n, vx, vy, vz, spread, size, life, kind, vol) {
++function spray(x, y, z, n, vx, vy, vz, spread, size, life, kind, vol, tint) {
+   for (let i = 0; i < n; i++) {
+     const rx = rand() * 2 - 1, ry = rand() * 2 - 1, rz = rand() * 2 - 1;
+     const k = 0.2 + 0.8 * rand();
+     spawnParticle(x + rx * 0.06, y + Math.abs(ry) * 0.06, z + rz * 0.06,
+       vx + rx * spread * k, vy + (ry * 0.6 + 0.4) * spread * k, vz + rz * spread * k,
+-      size * (0.6 + 0.8 * rand()), life * (0.6 + 0.8 * rand()), kind, vol);
++      size * (0.6 + 0.8 * rand()), life * (0.6 + 0.8 * rand()), kind, vol, tint);
+   }
+ }
+ 
+@@ -1753,6 +1796,7 @@ function killParticle(i) {
+   pPos[o] = pPos[q]; pPos[o + 1] = pPos[q + 1]; pPos[o + 2] = pPos[q + 2];
+   pVel[o] = pVel[q]; pVel[o + 1] = pVel[q + 1]; pVel[o + 2] = pVel[q + 2];
+   pSize[i] = pSize[l]; pAlpha[i] = pAlpha[l]; pLife[i] = pLife[l]; pMax[i] = pMax[l]; pVol[i] = pVol[l]; pKind[i] = pKind[l]; pBright[i] = pBright[l];
++  pTint[o] = pTint[q]; pTint[o + 1] = pTint[q + 1]; pTint[o + 2] = pTint[q + 2];
+ }
+ 
+ function updateParticles(dt, time) {
+@@ -1771,8 +1815,8 @@ function updateParticles(dt, time) {
+       vz += (wz * 0.9 - vz) * k;
+       vy += (Math.sin(i * 12.9898 + time * 9.0) * 0.7 - 0.9) * dt;
+     } else {
+-      const g = kind === 1 ? 9.8 : kind === 3 ? 0.9 : 6.2;
+-      const drag = kind === 1 ? 0.4 : kind === 3 ? 2.4 : 1.6;
++      const g = kind === 1 ? 9.8 : kind === 3 ? 0.9 : kind === 4 ? -1.3 : 6.2;
++      const drag = kind === 1 ? 0.4 : kind === 3 ? 2.4 : kind === 4 ? 1.1 : 1.6;
+       const k = Math.exp(-drag * dt);
+       vx = vx * k + wx * (1 - k) * 0.8;
+       vy = vy * k - g * dt;
+@@ -1793,7 +1837,7 @@ function updateParticles(dt, time) {
+     pPos[o] = x; pPos[o + 2] = z;
+     pVel[o] = vx; pVel[o + 1] = vy; pVel[o + 2] = vz;
+     const t = life / pMax[i];
+-    pAlpha[i] = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 12 + 0.25) * (kind === 1 ? 0.95 : kind === 3 ? 0.4 : kind === 2 ? 0.55 : 0.62);
++    pAlpha[i] = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 12 + 0.25) * (kind === 1 ? 0.95 : kind === 3 ? 0.4 : kind === 4 ? 1 : kind === 2 ? 0.55 : 0.62);
+     i++;
+   }
+   sprayGeo.setDrawRange(0, pCount);
+@@ -1801,6 +1845,7 @@ function updateParticles(dt, time) {
+   sprayGeo.attributes.aSize.needsUpdate = true;
+   sprayGeo.attributes.aAlpha.needsUpdate = true;
+   sprayGeo.attributes.aBright.needsUpdate = true;
++  sprayGeo.attributes.aTint.needsUpdate = true;
+ }
+ 
+ // ---------- 雪地事件 ----------
+@@ -2412,8 +2457,8 @@ function gustTransport(dt, env) {
+ }
+ function updateGust(dt) {
+   if (!gust.active) {
+-    wind.x = damp(wind.x, 0.35, 1.5, dt);
+-    wind.z = damp(wind.z, 0.12, 1.5, dt);
++    wind.x = damp(wind.x, wind.bx, 1.5, dt);
++    wind.z = damp(wind.z, wind.bz, 1.5, dt);
+     gust.strength = damp(gust.strength, 0, 3, dt);
+     return;
+   }
+@@ -2421,8 +2466,8 @@ function updateGust(dt) {
+   const u = gust.t / gust.T;
+   const env = Math.pow(Math.sin(Math.PI * clamp(u, 0, 1)), 0.8);
+   gust.strength = env;
+-  wind.x = gust.dx * 6.5 * env + 0.35;
+-  wind.z = gust.dz * 6.5 * env + 0.12;
++  wind.x = gust.dx * 6.5 * env + wind.bx;
++  wind.z = gust.dz * 6.5 * env + wind.bz;
+   const n = Math.round(1500 * env * dt + rand());
+   for (let i = 0; i < n; i++) {
+     const x = rr(-HALF - 2, HALF + 2), z = rr(-HALF - 2, HALF + 2);
+@@ -2526,9 +2571,20 @@ function updateBranch(dt) {
+ 
+ // ===== 扔出去的雪球 =====
+ const thrown = [];
+-function throwBall(target) {
++const _right = new THREE.Vector3(), _up = new THREE.Vector3();
++function throwBall(target, wild) {
+   const cam = camera.position;
+-  const ox = cam.x, oy = cam.y - 0.3, oz = cam.z;
++  let ox = cam.x, oy = cam.y - 0.3, oz = cam.z;
++  if (wild) {
++    // 打雪仗时从身体两侧随手甩出去，不会都从眼睛正中飞出来
++    camera.updateMatrixWorld();
++    _right.setFromMatrixColumn(camera.matrixWorld, 0);
++    _up.setFromMatrixColumn(camera.matrixWorld, 1);
++    const sx = rr(-0.85, 0.85), sy = rr(-0.35, 0.25);
++    ox += _right.x * sx + _up.x * sy;
++    oy += _right.y * sx + _up.y * sy;
++    oz += _right.z * sx + _up.z * sy;
++  }
+   const dx = target.x - ox, dy = target.y - oy, dz = target.z - oz, dist = Math.hypot(dx, dy, dz);
+   const T = clamp(dist / 11, 0.45, 1.4);
+   const mesh = new THREE.Mesh(lumpGeo, lumpMat);
+@@ -2596,6 +2652,510 @@ function updateThrown(dt) {
+   }
+ }
+ 
++// ===== 篝火：把火边一圈雪化成湿痕 =====
++const EMBER_TINT = [2.6, 0.85, 0.3];
++const fire = { phase: 'idle', t: 0, site: null, group: null, flames: [], glows: [], meltT: 0 };
++const _fw = new THREE.Vector3();
++
++// 优先挑镜头看得见的位置，免得物件堆在屋子背后
++function frontOfCamera(x, z, minDot, minD, maxD) {
++  camera.getWorldDirection(_fw);
++  const fl = Math.hypot(_fw.x, _fw.z) || 1;
++  const dx = x - camera.position.x, dz = z - camera.position.z;
++  const d = Math.hypot(dx, dz);
++  if (d < minD || d > maxD) return false;
++  return (dx * _fw.x + dz * _fw.z) / (d * fl) >= minDot;
++}
++
++function pickFireSite() {
++  for (let pass = 0; pass < 2; pass++) {
++    for (let k = 0; k < 40; k++) {
++      const x = rr(-3.2, 3.2), z = rr(0.6, 4.2);
++      if (!clearOf(x, z, 1.5)) continue;
++      if (snowman.built && Math.hypot(x - snowman.x, z - snowman.z) < 2.6) continue;
++      if (pass === 0 && !frontOfCamera(x, z, 0.3, 4.5, 10)) continue;
++      return { x, z };
++    }
++  }
++  return { x: -0.4, z: 3.6 };
++}
++
++function buildFire() {
++  const site = pickFireSite();
++  fire.site = site;
++  const g = new THREE.Group();
++  g.position.set(site.x, field.heightAt(site.x, site.z), site.z);
++  const rnd = mulberry32(4242);
++  const parts = [];
++  // 围着火堆的一圈石头
++  for (let i = 0; i < 9; i++) {
++    const a = i / 9 * TAU + rnd() * 0.25;
++    const rad = 0.5 + rnd() * 0.07;
++    const s = 0.1 + rnd() * 0.06;
++    parts.push(part(lumpGeo, i % 2 ? 0x59525f : 0x4b4553,
++      Math.cos(a) * rad, 0.02, Math.sin(a) * rad, rnd(), rnd() * TAU, 0, s, s * 0.7, s * 0.95));
++  }
++  // 交叉架起的柴
++  for (let i = 0; i < 4; i++) {
++    const a = i / 4 * Math.PI + 0.3;
++    parts.push(cyl(0.05, 0.06, 0.74, 6, 0x46302a, 0, 0.13, 0, Math.PI / 2, a, 0));
++    parts.push(cyl(0.052, 0.048, 0.74, 6, 0x3a2723, 0, 0.23, 0, Math.PI / 2, a + 0.5, 0));
++  }
++  // 炭块
++  for (let i = 0; i < 5; i++) {
++    const a = rnd() * TAU, rad = rnd() * 0.18, s = 0.05 + rnd() * 0.03;
++    parts.push(part(lumpGeo, 0x2a2229, Math.cos(a) * rad, 0.09, Math.sin(a) * rad, rnd(), rnd() * TAU, 0, s, s * 0.6, s));
++  }
++  const body = new THREE.Mesh(mergeParts(parts), roofMat);
++  body.castShadow = true;
++  body.receiveShadow = true;
++  g.add(body);
++  // 火苗：三片加色锥体，靠缩放与透明度跳动
++  for (let i = 0; i < 3; i++) {
++    const h = 0.52 - i * 0.11;
++    const mat = new THREE.MeshBasicMaterial({
++      color: i === 0 ? 0xffc06a : 0xff8a3c, transparent: true, opacity: 0,
++      blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false,
++    });
++    const m = new THREE.Mesh(new THREE.ConeGeometry(0.16 - i * 0.032, h, 6, 1), mat);
++    m.position.set((i - 1) * 0.055, 0.18 + h / 2, 0.02 - i * 0.03);
++    g.add(m);
++    fire.flames.push(m);
++  }
++  fire.glows.push(makeGlow(0, 0.42, 0, 2.9, 0, g));
++  fire.glows.push(makeGlow(0, 0.2, 0, 1.2, 0, g));
++  g.visible = false;
++  scene.add(g);
++  fire.group = g;
++  fireLight.position.set(site.x, g.position.y + 0.7, site.z);
++}
++
++function startFire() {
++  if (fire.phase !== 'idle') return false;
++  if (!fire.group) buildFire();
++  fire.group.visible = true;
++  fire.group.position.y = field.heightAt(fire.site.x, fire.site.z);
++  fireLight.position.set(fire.site.x, fire.group.position.y + 0.7, fire.site.z);
++  fire.phase = 'ignite';
++  fire.t = 0;
++  fire.meltT = 0;
++  for (const m of fire.flames) m.material.opacity = 0;
++  return true;
++}
++
++function resetFire() {
++  fire.phase = 'idle';
++  fire.t = 0;
++  fireLight.intensity = 0;
++  if (!fire.group) return;
++  fire.group.visible = false;
++  for (const m of fire.flames) { m.visible = false; m.material.opacity = 0; }
++  for (const s of fire.glows) s.material.opacity = 0;
++}
++
++function fireLevel() {
++  if (fire.phase === 'ignite') return smoothstep(0, 1, fire.t / 0.9);
++  if (fire.phase === 'burn') return 1;
++  if (fire.phase === 'low') return 0.72 * (1 - smoothstep(0, 1, fire.t / 4)) + 0.12;
++  if (fire.phase === 'coal') return 0.16 * (1 - smoothstep(0, 1, fire.t / 7));
++  return 0;
++}
++
++function updateFire(dt, time) {
++  if (fire.phase === 'idle') return;
++  fire.t += dt;
++  if (fire.phase === 'ignite' && fire.t > 0.9) {
++    fire.phase = 'burn'; fire.t = 0;
++    setStatus('篝火燃起来了，火边的雪开始化成水。', 4.5);
++  } else if (fire.phase === 'burn' && fire.t > 18) {
++    fire.phase = 'low'; fire.t = 0;
++  } else if (fire.phase === 'low' && fire.t > 4) {
++    fire.phase = 'coal'; fire.t = 0;
++    setStatus('火只剩一摊暗红的炭，雪化出一圈湿痕。', 5);
++  } else if (fire.phase === 'coal' && fire.t > 7) {
++    resetFire();
++    return;
++  }
++
++  const level = fireLevel();
++  const site = fire.site;
++  const flick = 0.78 + 0.12 * Math.sin(time * 13.3) + 0.1 * Math.sin(time * 27.7 + 1.7);
++  fireLight.intensity = level * 16 * flick;
++
++  for (let i = 0; i < fire.flames.length; i++) {
++    const m = fire.flames[i];
++    const s = level * (0.85 + 0.15 * Math.sin(time * (9 + i * 2.7) + i * 2.1));
++    m.visible = level > 0.03;
++    m.scale.set(0.7 + level * 0.4, Math.max(0.001, s), 0.7 + level * 0.4);
++    m.material.opacity = level * 0.85;
++    m.rotation.y += dt * (1.2 + i * 0.6);
++  }
++  for (let i = 0; i < fire.glows.length; i++) {
++    fire.glows[i].material.opacity = level * (i === 0 ? 0.5 : 0.36) * (0.9 + 0.1 * Math.sin(time * 8 + i));
++  }
++
++  // 火星与化雪的白气
++  if (level > 0.2) {
++    const n = Math.round(dt * 26 * level + rand());
++    for (let i = 0; i < n; i++) {
++      const a = rand() * TAU, rad = rand() * 0.16;
++      spawnParticle(site.x + Math.cos(a) * rad, fire.group.position.y + 0.24 + rand() * 0.18, site.z + Math.sin(a) * rad,
++        rr(-0.25, 0.25), rr(0.5, 1.5), rr(-0.25, 0.25), rr(0.02, 0.045), rr(0.7, 1.8), 4, 0, EMBER_TINT);
++    }
++    if (rand() < dt * 6 * level) {
++      spawnParticle(site.x + rr(-0.3, 0.3), fire.group.position.y + 0.35, site.z + rr(-0.3, 0.3),
++        rr(-0.2, 0.2), rr(0.35, 0.7), rr(-0.2, 0.2), rr(0.12, 0.24), rr(1.2, 2.2), 3, 0);
++    }
++  }
++
++  // 融化：火边一圈的雪越来越薄
++  fire.meltT += dt;
++  if (level > 0.35 && fire.meltT > 0.22) {
++    fire.meltT = 0;
++    if (field.snowAt(site.x, site.z) > 0.045) field.melt(site.x, site.z, 1.15, 0.006 * level);
++  }
++}
++
++// ===== 堆雪人：三个雪球滚进院子，一层层叠起来 =====
++const snowman = { t: 0, active: false, built: false, x: 0, z: 0, y: 0, yaw: 0, balls: [], group: null, obstacle: null };
++
++function removeSnowman() {
++  for (const b of snowman.balls) scene.remove(b.mesh);
++  snowman.balls.length = 0;
++  if (snowman.group) scene.remove(snowman.group);
++  snowman.group = null;
++  if (snowman.obstacle) {
++    const i = obstacles.indexOf(snowman.obstacle);
++    if (i >= 0) obstacles.splice(i, 1);
++    snowman.obstacle = null;
++  }
++  snowman.active = false;
++  snowman.built = false;
++}
++
++function pickSnowmanSite() {
++  for (let pass = 0; pass < 2; pass++) {
++    for (let k = 0; k < 40; k++) {
++      const x = rr(-2.8, 2.8), z = rr(0.4, 3.2);
++      if (!clearOf(x, z, 1.5)) continue;
++      if (fire.site && Math.hypot(x - fire.site.x, z - fire.site.z) < 2.6) continue;
++      if (Math.hypot(x - LAMP.x, z - LAMP.z) < 2.0) continue;
++      if (pass === 0 && !frontOfCamera(x, z, 0.35, 5.5, 10.5)) continue;
++      return { x, z };
++    }
++  }
++  return { x: 1.8, z: 3.4 };
++}
++
++// 找一处能滚进球场的起点：不落在院外，也不从屋子或树里穿出来
++function snowballStart(cx, cz, dist, turn) {
++  for (let k = 0; k < 8; k++) {
++    const a = snowman.yaw + Math.PI + turn + k * 0.8;
++    const x = cx + Math.sin(a) * dist, z = cz + Math.cos(a) * dist;
++    if (!field.inside(x, z)) continue;
++    if (!clearOf(x, z, 0.35)) continue;
++    return { x, z };
++  }
++  const a = snowman.yaw + Math.PI + turn;
++  return { x: cx + Math.sin(a) * dist, z: cz + Math.cos(a) * dist };
++}
++
++// 雪球用更细一档的球体，叠起来才看得出是三个球而不是一团雪
++const snowBallGeo = jitterIcosa(new THREE.IcosahedronGeometry(1, 2), mulberry32(21), 0.05);
++
++function startSnowman() {
++  if (snowman.active || snowman.built) return false;
++  removeSnowman();
++  const site = pickSnowmanSite();
++  snowman.x = site.x; snowman.z = site.z;
++  snowman.y = field.heightAt(site.x, site.z);
++  snowman.yaw = Math.atan2(camera.position.x - site.x, camera.position.z - site.z);
++  snowman.t = 0;
++  snowman.active = true;
++  const spec = [
++    { r: 0.4, dist: 4.6, turn: 0.25, t0: 0.0, roll: 1.3 },
++    { r: 0.28, dist: 3.6, turn: 2.3, t0: 1.05, roll: 1.1 },
++    { r: 0.19, dist: 2.9, turn: 4.2, t0: 1.95, roll: 0.95 },
++  ];
++  for (let i = 0; i < spec.length; i++) {
++    const s = spec[i];
++    const mesh = new THREE.Mesh(snowBallGeo, lumpMat);
++    mesh.scale.setScalar(s.r);
++    mesh.castShadow = true;
++    mesh.visible = false;
++    scene.add(mesh);
++    const from = snowballStart(snowman.x, snowman.z, s.dist, s.turn);
++    const stackY = i === 0
++      ? snowman.y + s.r * 0.68
++      : snowman.balls[i - 1].stackY + (snowman.balls[i - 1].r + s.r) * 0.92;
++    snowman.balls.push({ mesh, r: s.r, t0: s.t0, roll: s.roll, sx: from.x, sz: from.z, prevX: from.x, prevZ: from.z, stackY, landed: false });
++  }
++  return true;
++}
++
++function buildSnowmanFace() {
++  const g = new THREE.Group();
++  g.position.set(snowman.x, snowman.y, snowman.z);
++  g.rotation.y = snowman.yaw;
++  const b1 = snowman.balls[1], b2 = snowman.balls[2];
++  const y1 = b1.stackY - snowman.y, y2 = b2.stackY - snowman.y;
++  const face = 0.15;
++  const parts = [
++    // 炭眼、胡萝卜鼻子、煤渣嘴
++    box(0.042, 0.05, 0.04, 0x2a2230, -0.068, y2 + 0.05, face + 0.045),
++    box(0.042, 0.05, 0.04, 0x2a2230, 0.068, y2 + 0.05, face + 0.045),
++    cone(0.03, 0.22, 6, 0xd9782f, 0, y2 + 0.005, face + 0.13, Math.PI / 2, 0, 0),
++    box(0.03, 0.026, 0.03, 0x2a2230, -0.045, y2 - 0.058, face + 0.05),
++    box(0.03, 0.026, 0.03, 0x2a2230, 0, y2 - 0.072, face + 0.06),
++    box(0.03, 0.026, 0.03, 0x2a2230, 0.045, y2 - 0.058, face + 0.05),
++    // 针织帽与围巾
++    cone(0.16, 0.2, 8, 0x3f3348, 0, y2 + 0.245, 0),
++    cyl(0.16, 0.17, 0.055, 8, 0x4a3c52, 0, y2 + 0.15, 0),
++    box(0.38, 0.07, 0.38, 0xa8473f, 0, y2 - 0.165, 0),
++    box(0.095, 0.24, 0.05, 0x9c3f38, 0.09, y2 - 0.29, 0.17, 0.18, 0, 0.1),
++    // 树枝手臂与小杈
++    cyl(0.016, 0.028, 0.6, 5, 0x4d382e, -0.38, y1 + 0.09, 0, 0, 0, 1.18),
++    cyl(0.016, 0.028, 0.6, 5, 0x4d382e, 0.38, y1 + 0.09, 0, 0, 0, -1.18),
++    cyl(0.012, 0.02, 0.22, 4, 0x4d382e, -0.62, y1 + 0.31, 0.02, 0, 0, 0.5),
++    cyl(0.012, 0.02, 0.22, 4, 0x4d382e, 0.62, y1 + 0.31, 0.02, 0, 0, -0.5),
++  ];
++  const m = new THREE.Mesh(mergeParts(parts), roofMat);
++  m.castShadow = true;
++  m.receiveShadow = true;
++  g.add(m);
++  const cap = new THREE.Mesh(lumpGeo, lumpMat);
++  cap.scale.set(0.1, 0.06, 0.1);
++  cap.position.set(0, y2 + 0.33, 0);
++  cap.castShadow = true;
++  g.add(cap);
++  snowman.group = g;
++  scene.add(g);
++  spray(snowman.x, snowman.y + y2, snowman.z, 18, 0, 0.8, 0, 1.0, 0.04, 0.7, 0, 0);
++}
++
++const SNOWMAN_HOP = 0.42;
++function updateSnowman(dt) {
++  if (!snowman.active) return;
++  snowman.t += dt;
++  let moving = false;
++  for (const b of snowman.balls) {
++    const t = snowman.t;
++    if (t < b.t0) { b.mesh.visible = false; moving = true; continue; }
++    b.mesh.visible = true;
++    const rollEnd = b.t0 + b.roll;
++    if (t < rollEnd) {
++      moving = true;
++      const u = (t - b.t0) / b.roll;
++      const e = u * u * (3 - 2 * u); // 起步与收尾都轻一点
++      const x = lerp(b.sx, snowman.x, e), z = lerp(b.sz, snowman.z, e);
++      const y = field.heightAt(x, z) + b.r * 0.86;
++      const dx = x - b.prevX, dz = z - b.prevZ, d = Math.hypot(dx, dz);
++      if (d > 0.004 && field.inside(x, z)) {
++        field.groove(b.prevX, b.prevZ, x, z, b.r * 0.75, Math.min(field.snowAt(x, z) * 0.7, 0.05), 0.6);
++        _axis.set(dz / d, 0, -dx / d);
++        b.mesh.rotateOnWorldAxis(_axis, d / b.r);
++        if (rand() < dt * 14) spray(x, y, z, 1, 0, 0.5, 0, 0.6, 0.04, 0.6, 0, 2e-6);
++      }
++      b.prevX = x; b.prevZ = z;
++      b.mesh.position.set(x, y, z);
++    } else if (t < rollEnd + SNOWMAN_HOP) {
++      moving = true;
++      const k = (t - rollEnd) / SNOWMAN_HOP;
++      const y0 = field.heightAt(snowman.x, snowman.z) + b.r * 0.86;
++      b.mesh.position.set(snowman.x, lerp(y0, b.stackY, k * k) + Math.sin(Math.PI * k) * 0.16, snowman.z);
++    } else {
++      b.mesh.position.set(snowman.x, b.stackY, snowman.z);
++      if (!b.landed) {
++        b.landed = true;
++        spray(snowman.x, b.stackY, snowman.z, 22, 0, 0.9, 0, 1.0, 0.045, 0.7, 0, 4e-6);
++        spray(snowman.x, field.heightAt(snowman.x, snowman.z) + 0.04, snowman.z, 6, 0, 0.4, 0, 0.6, 0.12, 1.0, 3, 0);
++      }
++    }
++  }
++  if (!snowman.group && snowman.t > 3.2) buildSnowmanFace();
++  if (!moving && snowman.group) {
++    snowman.active = false;
++    snowman.built = true;
++    snowman.obstacle = { x: snowman.x, z: snowman.z, r: 0.55, h: 1.5 };
++    obstacles.push(snowman.obstacle);
++    field.press(snowman.x, snowman.z, 0.55, 0.55, 0, 0.06, 0.4);
++    setStatus('雪人堆好了，正对着屋檐发呆。', 5);
++  }
++}
++
++// ===== 打雪仗：一串雪球接连甩出去 =====
++const fight = { active: false, t: 0, queue: [] };
++
++function pickThrowTarget() {
++  camera.getWorldDirection(_fw);
++  const fl = Math.hypot(_fw.x, _fw.z) || 1;
++  for (let k = 0; k < 40; k++) {
++    const x = rr(-5.6, 5.6), z = rr(-5.0, 5.8);
++    if (!field.inside(x, z)) continue;
++    const dx = x - camera.position.x, dz = z - camera.position.z;
++    const d = Math.hypot(dx, dz);
++    if (d < 2.6 || d > 12) continue;
++    if ((dx * _fw.x + dz * _fw.z) / (d * fl) < 0.2) continue; // 只往看得见的一侧扔
++    return { x, z, y: field.heightAt(x, z) };
++  }
++  const o = openPoint();
++  return { x: o.x, z: o.z, y: field.heightAt(o.x, o.z) };
++}
++
++function startFight() {
++  if (fight.active) return false;
++  const n = COARSE ? 6 : 8;
++  fight.queue = [];
++  for (let i = 0; i < n; i++) fight.queue.push({ t: i * 0.15 + rr(0, 0.08), p: pickThrowTarget() });
++  fight.t = 0;
++  fight.active = true;
++  return true;
++}
++
++function updateFight(dt) {
++  if (!fight.active) return;
++  fight.t += dt;
++  for (let i = fight.queue.length - 1; i >= 0; i--) {
++    if (fight.t >= fight.queue[i].t) {
++      throwBall(fight.queue[i].p, true);
++      fight.queue.splice(i, 1);
++    }
++  }
++  if (!fight.queue.length) fight.active = false;
++}
++
++// ===== 惊飞山雀 =====
++const birds = { list: [], active: false };
++const BIRD_DARK = 0x3b3346, BIRD_WING = 0x4a4157, BIRD_BELLY = 0xd8cfd8, BIRD_BEAK = 0xd9903f;
++
++function buildBird() {
++  const g = new THREE.Group();
++  const body = new THREE.Mesh(mergeParts([
++    box(0.075, 0.08, 0.19, BIRD_DARK, 0, 0, 0),
++    box(0.062, 0.032, 0.12, BIRD_BELLY, 0, -0.04, 0.01),
++    box(0.07, 0.07, 0.07, BIRD_DARK, 0, 0.045, 0.1),
++    cone(0.018, 0.05, 4, BIRD_BEAK, 0, 0.04, 0.155, Math.PI / 2, 0, 0),
++    box(0.045, 0.018, 0.11, BIRD_WING, 0, 0.012, -0.14, -0.22, 0, 0),
++  ]), roofMat);
++  g.add(body);
++  const wings = [];
++  for (const sx of [-1, 1]) {
++    const pivot = new THREE.Group();
++    pivot.position.set(sx * 0.035, 0.025, 0.01);
++    pivot.add(new THREE.Mesh(mergeParts([box(0.17, 0.016, 0.1, BIRD_WING, sx * 0.085, 0, 0)]), roofMat));
++    pivot.rotation.z = sx * 0.3;
++    g.add(pivot);
++    wings.push({ pivot, side: sx });
++  }
++  return { group: g, wings };
++}
++
++function startBirds(opts) {
++  if (birds.active) return false;
++  let tree = opts && opts.tree;
++  if (!tree) {
++    // 尽量挑一棵在视野里的树，才看得见鸟起飞
++    for (let k = 0; k < 12; k++) {
++      const t = pines[Math.floor(rand() * pines.length)];
++      if (frontOfCamera(t.x, t.z, 0.3, 8, 22)) { tree = t; break; }
++    }
++    if (!tree) tree = pines[Math.floor(rand() * pines.length)];
++  }
++  const topY = tree.group.position.y + tree.h * 0.66;
++  const n = 4 + Math.floor(rand() * 2);
++  for (let i = 0; i < n; i++) {
++    const b = buildBird();
++    const a = rand() * TAU, rad = tree.r * 0.4 * Math.sqrt(rand());
++    const x = tree.x + Math.cos(a) * rad, z = tree.z + Math.sin(a) * rad;
++    const sc = rr(1.5, 1.9);
++    b.group.position.set(x, topY + rr(-0.3, 0.5), z);
++    b.group.scale.setScalar(sc);
++    // 向院子中间掠过去，再散开飞远，这样能从画面前方穿过
++    const outA = Math.atan2(-x, -z) + rr(-0.6, 0.6);
++    b.group.rotation.y = outA;
++    scene.add(b.group);
++    birds.list.push({
++      group: b.group, wings: b.wings, ox: x, oz: z, scaleBase: sc,
++      t: 0, delay: i * 0.06 + rr(0, 0.12), gone: false, fade: 0,
++      dirX: Math.sin(outA), dirZ: Math.cos(outA), speed: rr(4.3, 5.8), up: rr(0.9, 1.5),
++      vx: 0, vy: 0, vz: 0, phase: rand() * TAU,
++    });
++  }
++  birds.active = true;
++  shakeTree(tree, 1);
++  if (clumps.length < 8) startClump({ tree, single: true });
++  for (let i = 0; i < 40; i++) {
++    const a = rand() * TAU, rad = rand() * tree.r * 0.7;
++    spray(tree.x + Math.cos(a) * rad, topY + rr(-0.4, 0.6), tree.z + Math.sin(a) * rad, 1, 0, -0.3, 0, 0.8, 0.05, 1.0, 0, 6e-6);
++  }
++  return true;
++}
++
++function updateBirds(dt, time) {
++  const list = birds.list;
++  for (let i = list.length - 1; i >= 0; i--) {
++    const b = list[i];
++    b.t += dt;
++    if (b.t < b.delay) continue;
++    b.group.rotation.y = Math.atan2(b.dirX, b.dirZ);
++    if (!b.gone) {
++      b.vx = damp(b.vx, b.dirX * b.speed, 1.8, dt);
++      b.vz = damp(b.vz, b.dirZ * b.speed, 1.8, dt);
++      b.vy = damp(b.vy, b.up, 1.6, dt);
++      const sway = Math.sin(time * 2.4 + b.phase) * 0.45;
++      b.group.position.x += (b.vx - b.dirZ * sway) * dt;
++      b.group.position.z += (b.vz + b.dirX * sway) * dt;
++      b.group.position.y += b.vy * dt;
++      b.group.rotation.z = -Math.sin(time * 2.0 + b.phase) * 0.2;
++      if (b.group.position.y > 11.5 || Math.hypot(b.group.position.x - b.ox, b.group.position.z - b.oz) > 16) b.gone = true;
++    } else {
++      b.fade += dt;
++      b.group.scale.setScalar(Math.max(0.01, b.scaleBase * (1 - b.fade)));
++      if (b.fade > 1) { scene.remove(b.group); list.splice(i, 1); continue; }
++    }
++    const flap = Math.sin((time + b.phase) * 24);
++    for (const w of b.wings) w.pivot.rotation.z = -w.side * (0.25 + flap * 0.7);
++  }
++  if (!list.length) birds.active = false;
++}
++
++// ===== 两个全局效果开关：雪势 与 灯火 =====
++const snowBtn = document.getElementById('snowBtn');
++const lightBtn = document.getElementById('lightBtn');
++let heavy = false;
++let snowRate = 0.00022;
++const HEAVY_RATE = 0.0011;
++let lightsOn = true;
++
++function setHeavy(v) {
++  heavy = v;
++  snowBtn.setAttribute('aria-pressed', String(v));
++  snowBtn.setAttribute('aria-label', v ? '切换为小雪' : '切换为大雪');
++  snowBtn.textContent = v ? '小雪' : '大雪';
++  snowRate = v ? HEAVY_RATE : 0.00022;
++  flakeUniforms.uFall.value = v ? 1.85 : 1.05;
++  flakeUniforms.uSize.value = v ? 1.6 : 1.25;
++  flakes.geometry.setDrawRange(0, v || !LOW ? FLAKE_COUNT : 14000);
++  scene.fog.density = v ? 0.0235 : 0.0155;
++  wind.bx = v ? 0.95 : 0.35;
++  wind.bz = v ? 0.3 : 0.12;
++  setStatus(v ? '雪大了起来，院子正被一点点填平。' : '雪小了，脚印能留得更久一些。', 4);
++}
++
++function setLights(v) {
++  lightsOn = v;
++  // aria-pressed 与「暂停」一致：按下表示进入了非日常的那一态（灯灭）
++  lightBtn.setAttribute('aria-pressed', String(!v));
++  lightBtn.setAttribute('aria-label', v ? '熄灭屋里的灯' : '点亮屋里的灯');
++  lightBtn.textContent = v ? '熄灯' : '点灯';
++  paneMat.emissiveIntensity = v ? 2.3 : 0.06;
++  paneMat.color.setHex(v ? 0xffd9a0 : 0x2f2738);
++  windowLight.intensity = v ? 5 : 0;
++  for (const w of warmGlows) w.s.material.opacity = v ? w.o : 0;
++  renderer.toneMappingExposure = v ? 1.0 : 0.9;
++  setStatus(v ? '窗灯与路灯又亮起来，雪地上落回一层暖色。' : '灯都熄了，雪把最后一点光还给了天。', 4);
++}
++
+ // ===== 调度 =====
+ const EVENTS = {
+   fox: { label: '一只狐狸踩着雪走过，留下一串脚印。', start: startFox, busy: () => fox.active },
+@@ -2604,9 +3164,13 @@ const EVENTS = {
+   roof: { label: '屋顶的积雪整块滑落，院前堆起雪堆。', start: startRoof, busy: () => roof.state !== 'idle' || roof.grow < 0.95 },
+   gust: { label: '一阵风卷起雪雾，把雪吹向下风处。', start: startGust, busy: () => gust.active },
+   branch: { label: '一根枯枝带着雪坠落在雪地上。', start: startBranch, busy: () => branch.active },
++  snowman: { label: '三个雪球滚进院子，一层层叠成雪人。', start: startSnowman, busy: () => snowman.active || snowman.built, auto: false },
++  fight: { label: '雪球一串接一串飞出去，砸出一地小坑。', start: startFight, busy: () => fight.active },
++  fire: { label: '篝火亮起来，火边的雪慢慢化成水。', start: startFire, busy: () => fire.phase !== 'idle', auto: false },
++  birds: { label: '山雀从枝头一哄而散，抖落一片雪。', start: startBirds, busy: () => birds.active },
+ };
+ const EVENT_IDS = Object.keys(EVENTS);
+-const EVENT_WEIGHT = { fox: 3, ball: 3, clump: 3, roof: 2, gust: 2, branch: 2 };
++const EVENT_WEIGHT = { fox: 3, ball: 3, clump: 3, roof: 2, gust: 2, branch: 2, snowman: 1, fight: 2, fire: 1, birds: 2 };
+ 
+ function triggerEvent(id, manual) {
+   const ev = EVENTS[id];
+@@ -2625,6 +3189,7 @@ function autoEvents(time) {
+   nextAuto = time + rr(5.5, 11);
+   let busy = 0, total = 0;
+   for (const id of EVENT_IDS) {
++    if (EVENTS[id].auto === false) continue; // 堆雪人、点篝火这类留给人来点
+     if (EVENTS[id].busy()) busy++;
+     else total += EVENT_WEIGHT[id];
+   }
+@@ -2633,7 +3198,7 @@ function autoEvents(time) {
+   if (!id) {
+     let r = rand() * total;
+     for (const k of EVENT_IDS) {
+-      if (EVENTS[k].busy()) continue;
++      if (EVENTS[k].auto === false || EVENTS[k].busy()) continue;
+       r -= EVENT_WEIGHT[k];
+       if (r <= 0) { id = k; break; }
+     }
+@@ -2833,6 +3398,13 @@ pauseBtn.addEventListener('click', () => {
+   setPaused(!paused);
+   setStatus(paused ? '雪停在了半空。' : '雪继续落下。', 2.5);
+ });
++snowBtn.addEventListener('click', () => {
++  if (paused) setPaused(false);
++  setHeavy(!heavy);
++});
++lightBtn.addEventListener('click', () => {
++  setLights(!lightsOn);
++});
+ resetBtn.addEventListener('click', () => {
+   field.reset();
+   roof.grow = 1;
+@@ -2840,11 +3412,14 @@ resetBtn.addEventListener('click', () => {
+   ROOF.slab.visible = true;
+   ROOF.slab.scale.set(1, 1, 1);
+   ROOF.slab.position.copy(ROOF.slabBase);
++  removeSnowman();
++  resetFire();
++  fight.queue.length = 0;
++  fight.active = false;
+   setStatus('雪地已重新铺平。', 3);
+ });
+ 
+ // ---------- 主循环 ----------
+-const SNOW_RATE = 0.00022; // 每秒新雪厚度（米）
+ const _v2 = new THREE.Vector2();
+ const _camDir = new THREE.Vector3();
+ let simTime = 0, accT = 0, raf = 0, last = 0;
+@@ -2881,12 +3456,16 @@ function step(dt) {
+   updateGust(dt);
+   updateBranch(dt);
+   updateThrown(dt);
++  updateSnowman(dt);
++  updateFire(dt, simTime);
++  updateFight(dt);
++  updateBirds(dt, simTime);
+   updateParticles(dt, simTime);
+   wind.ox += wind.x * dt;
+   wind.oz += wind.z * dt;
+   accT += dt;
+   if (accT >= 0.5) {
+-    field.accumulate(SNOW_RATE * accT);
++    field.accumulate(snowRate * accT);
+     accT = 0;
+   }
+   field.relaxStep(COARSE ? 60 : 140);
+@@ -2905,7 +3484,7 @@ function render() {
+   camera.getWorldDirection(_camDir);
+   flakeUniforms.uCenter.value.set(camera.position.x + _camDir.x * 9, 7.5, camera.position.z + _camDir.z * 9);
+   skyUniforms.uTime.value = simTime;
+-  lampLight.intensity = 22 * (0.94 + 0.06 * Math.sin(simTime * 7.3) * Math.sin(simTime * 3.1));
++  lampLight.intensity = 22 * (lightsOn ? 1 : 0) * (0.94 + 0.06 * Math.sin(simTime * 7.3) * Math.sin(simTime * 3.1));
+   renderer.render(scene, camera);
+ }
+ 
+@@ -2935,7 +3514,7 @@ document.addEventListener('visibilitychange', () => {
+ onResize();
+ 
+ if (query.has('debug')) {
+-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, THREE, scene, camera, renderer, fox, ball, roof, gust, pCount: () => pCount };
++  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, pCount: () => pCount };
+ }
+ 
+ if (COVER) {
