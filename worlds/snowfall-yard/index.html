@@ -31,6 +31,7 @@
     transition: opacity 1.1s cubic-bezier(.22,.61,.36,1);
   }
   #scene.ready { opacity: 1; }
+  #scene.hot { cursor: pointer; }
   #scene.dragging { cursor: grabbing; }
   #scene.carving { cursor: crosshair; }
   #scene:focus-visible { outline: 1px solid rgba(255, 192, 138, 0.55); outline-offset: -5px; }
@@ -90,15 +91,21 @@
     .touch-only { display: inline; }
   }
 
-  .back {
+  .topnav {
     position: fixed;
     top: clamp(18px, 4.5vw, 48px);
     right: clamp(18px, 4.5vw, 52px);
     z-index: 11;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .back, .help-btn {
     display: inline-flex;
     align-items: center;
     gap: 8px;
     padding: 8px 15px;
+    font: inherit;
     font-size: 11px;
     letter-spacing: 0.16em;
     color: rgba(255, 236, 217, 0.78);
@@ -108,10 +115,11 @@
     background: rgba(46, 24, 38, 0.34);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
+    cursor: pointer;
     transition: color .25s ease, border-color .25s ease, background .25s ease;
   }
-  .back:hover { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.5); background: rgba(64, 32, 44, 0.5); }
-  .back:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.7); outline-offset: 3px; }
+  .back:hover, .help-btn:hover, .help-btn[aria-expanded="true"] { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.5); background: rgba(64, 32, 44, 0.5); }
+  .back:focus-visible, .help-btn:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.7); outline-offset: 3px; }
 
   .dock {
     position: fixed;
@@ -144,12 +152,21 @@
   }
   .status.show { opacity: 1; transform: translateY(0); }
   .panel {
-    display: flex;
+    display: none;
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px 14px;
-    max-width: 100%;
+    max-width: min(100%, 760px);
+    max-height: 62vh;
+    overflow-y: auto;
+    padding: 12px 14px;
+    border-radius: 20px;
+    border: 1px solid rgba(255, 196, 150, 0.16);
+    background: rgba(30, 16, 34, 0.34);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
   }
+  .panel.open { display: flex; animation: panelIn .28s cubic-bezier(.22,.61,.36,1) both; }
   .group { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; pointer-events: auto; }
   .chip {
     font: inherit;
@@ -170,6 +187,119 @@
   .chip:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.75); outline-offset: 3px; }
   .chip[aria-pressed="true"] { color: #241430; background: var(--warm); border-color: var(--warm); }
   .chip.tool { border-style: dashed; }
+  .menu-toggle {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 40px;
+    padding: 9px 18px;
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: 0.18em;
+    color: var(--ink);
+    border: 1px solid rgba(255, 196, 150, 0.38);
+    border-radius: 999px;
+    background: rgba(46, 24, 38, 0.56);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    cursor: pointer;
+    transition: color .25s ease, border-color .25s ease, background .25s ease;
+  }
+  .menu-toggle:hover { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.62); background: rgba(64, 32, 44, 0.68); }
+  .menu-toggle:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.75); outline-offset: 3px; }
+  .menu-toggle[aria-expanded="true"] { color: #241430; background: var(--warm); border-color: var(--warm); }
+  .caret {
+    width: 7px;
+    height: 7px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: translateY(-2px) rotate(45deg);
+    transition: transform .25s cubic-bezier(.22,.61,.36,1);
+  }
+  .menu-toggle[aria-expanded="true"] .caret { transform: translateY(2px) rotate(-135deg); }
+
+  /* ---- 玩法说明 ---- */
+  .help {
+    position: fixed;
+    inset: 0;
+    z-index: 22;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: clamp(14px, 4vw, 32px);
+    background: rgba(18, 10, 26, 0.58);
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity .28s cubic-bezier(.22,.61,.36,1), visibility 0s linear .28s;
+  }
+  .help[hidden] { display: none; }
+  .help.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .28s cubic-bezier(.22,.61,.36,1); }
+  .help-card {
+    position: relative;
+    width: min(470px, 100%);
+    max-height: min(88vh, 780px);
+    overflow-y: auto;
+    padding: 22px 24px 18px;
+    border-radius: 22px;
+    border: 1px solid rgba(255, 196, 150, 0.24);
+    background: rgba(32, 18, 38, 0.94);
+    box-shadow: 0 24px 70px rgba(10, 4, 18, 0.55);
+    color: var(--ink);
+    transform: translateY(10px) scale(0.985);
+    transition: transform .28s cubic-bezier(.22,.61,.36,1);
+  }
+  .help.open .help-card { transform: none; }
+  .help-card h2 {
+    font-family: Georgia, "Songti SC", "STSong", "SimSun", serif;
+    font-size: 20px;
+    font-weight: 400;
+    letter-spacing: 0.28em;
+    padding-right: 36px;
+  }
+  .help-sub { font-size: 11px; letter-spacing: 0.14em; opacity: 0.6; margin: 5px 0 14px; }
+  .help-close {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: inherit;
+    font-size: 18px;
+    line-height: 1;
+    color: rgba(255, 236, 217, 0.82);
+    border: 1px solid rgba(255, 196, 150, 0.24);
+    border-radius: 50%;
+    background: rgba(46, 24, 38, 0.5);
+    cursor: pointer;
+    transition: color .25s ease, border-color .25s ease, background .25s ease;
+  }
+  .help-close:hover { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.55); background: rgba(64, 32, 44, 0.7); }
+  .help-close:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.75); outline-offset: 3px; }
+  .help-sec { margin-top: 13px; }
+  .help-sec h3 { font-size: 11px; font-weight: 500; letter-spacing: 0.22em; color: var(--warm); margin-bottom: 7px; }
+  .help-list { list-style: none; display: flex; flex-direction: column; gap: 5px; }
+  .help-list li { display: flex; align-items: baseline; gap: 10px; font-size: 11.5px; line-height: 1.55; letter-spacing: 0.04em; color: rgba(255, 236, 217, 0.86); }
+  .help-k {
+    flex: none;
+    min-width: 84px;
+    padding: 2px 8px;
+    text-align: center;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    border: 1px solid rgba(255, 196, 150, 0.24);
+    border-radius: 999px;
+    background: rgba(255, 179, 122, 0.08);
+    color: #ffd9b8;
+  }
+  .help-v { flex: 1; }
+  .help-tip { margin-top: 13px; padding-top: 10px; border-top: 1px solid rgba(255, 196, 150, 0.14); font-size: 11px; line-height: 1.75; letter-spacing: 0.06em; color: rgba(255, 236, 217, 0.6); }
 
   #boot {
     position: fixed;
@@ -200,7 +330,7 @@
   }
   #fail[hidden] { display: none; }
 
-  body.cover .hud, body.cover .back, body.cover .dock, body.cover .vignette, body.cover #boot { display: none; }
+  body.cover .hud, body.cover .topnav, body.cover .dock, body.cover .vignette, body.cover .help, body.cover #boot { display: none; }
 
   @keyframes rise {
     from { opacity: 0; transform: translateY(12px); }
@@ -210,61 +340,112 @@
     0%, 100% { opacity: 0.5; }
     50% { opacity: 1; }
   }
+  @keyframes panelIn {
+    from { opacity: 0; transform: translateY(8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
 
   @media (max-width: 640px) {
     .brand { letter-spacing: 0.22em; }
     .tag { font-size: 11px; letter-spacing: 0.14em; }
     .hint { font-size: 10px; letter-spacing: 0.1em; padding: 6px 12px; }
-    .back { font-size: 10px; padding: 7px 13px; }
+    .topnav { gap: 6px; }
+    .back, .help-btn { font-size: 10px; padding: 7px 12px; letter-spacing: 0.12em; }
     .chip { font-size: 11px; letter-spacing: 0.08em; padding: 6px 11px; min-height: 34px; }
     .status { font-size: 11px; letter-spacing: 0.08em; }
     .dock { gap: 8px; }
+    .panel { padding: 10px 10px; gap: 8px 10px; }
+    .menu-toggle { min-height: 38px; padding: 8px 16px; font-size: 11px; letter-spacing: 0.14em; }
+    .help-card { padding: 22px 16px 18px; border-radius: 18px; }
+    .help-card h2 { font-size: 18px; }
+    .help-list li { font-size: 11.5px; gap: 8px; }
+    .help-k { min-width: 68px; padding: 2px 6px; font-size: 10px; }
   }
   @media (max-height: 520px) {
     .hint { display: none; }
+    .panel { max-height: 54vh; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .hud, .hint, #boot .inner { animation: none !important; }
-    #scene, #boot, .status, .back, .chip { transition: none; }
+    .hud, .hint, #boot .inner, .panel.open { animation: none !important; }
+    #scene, #boot, .status, .back, .help-btn, .chip, .menu-toggle, .caret, .help, .help-card { transition: none !important; }
   }
 </style>
 </head>
 <body>
-  <canvas id="scene" tabindex="0" aria-label="黄昏落雪的小院 3D 场景：雪地会被踩出脚印、被雪球砸出雪坑。拖动环视，滚轮或双指缩放，轻点雪地扔雪球。"></canvas>
+  <canvas id="scene" tabindex="0" aria-label="黄昏落雪的小院 3D 场景：雪地会被踩出脚印、被雪球砸出雪坑。拖动环视，滚轮或双指缩放。轻点雪地扔雪球，点击屋顶、松树、火塘、路灯等物件还有更多互动。"></canvas>
 
   <div class="vignette" aria-hidden="true"></div>
 
-  <a class="back" href="../../index.html" title="返回世界入口">← 世界入口</a>
+  <div class="topnav">
+    <button class="help-btn" type="button" id="helpBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="help">玩法说明</button>
+    <a class="back" href="../../index.html" title="返回世界入口">← 世界入口</a>
+  </div>
 
   <header class="hud">
     <h1 class="brand"><span>落雪小院</span><span class="en">Snowfall Yard</span></h1>
     <div class="rule"></div>
     <p class="tag">雪会记得每一个脚印</p>
-    <p class="hint"><span class="desk-only">拖动环视 · 滚轮缩放 · </span><span class="touch-only">拖动环视 · 双指缩放 · </span>轻点雪地扔雪球</p>
+    <p class="hint"><span class="desk-only">拖动环视 · 滚轮缩放 · </span><span class="touch-only">拖动环视 · 双指缩放 · </span>轻点场景：点雪地扔雪球，点物件互动</p>
   </header>
 
   <div class="dock">
     <p class="status" id="status" role="status" aria-live="polite"></p>
-    <div class="panel">
-      <div class="group" role="group" aria-label="触发雪地事件">
+    <div class="panel" id="panel">
+      <div class="group" role="group" aria-label="按钮互动">
         <button class="chip" type="button" data-event="fox">狐狸踩雪</button>
-        <button class="chip" type="button" data-event="ball">滚雪球</button>
-        <button class="chip" type="button" data-event="clump">枝头落雪</button>
-        <button class="chip" type="button" data-event="roof">屋顶滑雪</button>
-        <button class="chip" type="button" data-event="gust">阵风</button>
-        <button class="chip" type="button" data-event="branch">枯枝坠落</button>
         <button class="chip" type="button" data-event="snowman">堆雪人</button>
         <button class="chip" type="button" data-event="fight">打雪仗</button>
-        <button class="chip" type="button" data-event="fire">点篝火</button>
-        <button class="chip" type="button" data-event="birds">惊飞山雀</button>
+        <button class="chip" type="button" data-event="gust">阵风</button>
       </div>
       <div class="group" role="group" aria-label="工具">
         <button class="chip tool" type="button" id="carveBtn" aria-pressed="false">指尖划雪</button>
         <button class="chip tool" type="button" id="snowBtn" aria-pressed="false" aria-label="切换为大雪">大雪</button>
-        <button class="chip tool" type="button" id="lightBtn" aria-pressed="false" aria-label="熄灭屋里的灯">熄灯</button>
         <button class="chip tool" type="button" id="pauseBtn" aria-pressed="false">暂停</button>
         <button class="chip tool" type="button" id="resetBtn">铺平雪地</button>
       </div>
+    </div>
+    <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="panel">互动玩法<span class="caret" aria-hidden="true"></span></button>
+  </div>
+
+  <div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle" aria-hidden="true" hidden>
+    <div class="help-card" role="document">
+      <button class="help-close" type="button" id="helpClose" aria-label="关闭玩法说明">×</button>
+      <h2 id="helpTitle">玩法说明</h2>
+      <p class="help-sub">雪落满小院，点点看会发生什么</p>
+      <section class="help-sec">
+        <h3>点一点场景</h3>
+        <ul class="help-list">
+          <li><span class="help-k">屋顶</span><span class="help-v">整片积雪从屋面滑落，在檐下堆成雪堆</span></li>
+          <li><span class="help-k">松树</span><span class="help-v">摇落枝头积雪，惊飞山雀，还会带下一根枯枝</span></li>
+          <li><span class="help-k">火塘</span><span class="help-v">点起篝火，火边的雪慢慢化成水痕</span></li>
+          <li><span class="help-k">木屋 · 路灯</span><span class="help-v">熄灭或点亮窗灯与路灯</span></li>
+          <li><span class="help-k">雪坡</span><span class="help-v">滚下一只越滚越大的雪球，压出雪沟</span></li>
+          <li><span class="help-k">烟囱</span><span class="help-v">飘出一缕暖暖的炊烟</span></li>
+          <li><span class="help-k">石头</span><span class="help-v">踢它一脚，石头蹦跳着滚开，留下雪痕</span></li>
+          <li><span class="help-k">雪人</span><span class="help-v">堆好之后点一点，它会晃着抖落浮雪</span></li>
+          <li><span class="help-k">雪地</span><span class="help-v">轻点扔出一个雪球，砸出小坑</span></li>
+        </ul>
+      </section>
+      <section class="help-sec">
+        <h3>按钮互动</h3>
+        <ul class="help-list">
+          <li><span class="help-k">狐狸踩雪</span><span class="help-v">一只狐狸踩着雪走过，留下一串脚印</span></li>
+          <li><span class="help-k">堆雪人</span><span class="help-v">三个雪球滚进院子，一层层叠成雪人</span></li>
+          <li><span class="help-k">打雪仗</span><span class="help-v">雪球一串接一串甩出去，砸出一地小坑</span></li>
+          <li><span class="help-k">阵风</span><span class="help-v">卷起贴地雪雾，把雪吹向下风处</span></li>
+        </ul>
+      </section>
+      <section class="help-sec">
+        <h3>工具与手势</h3>
+        <ul class="help-list">
+          <li><span class="help-k">指尖划雪</span><span class="help-v">在雪地上拖动，划出一道雪沟</span></li>
+          <li><span class="help-k">大雪</span><span class="help-v">切换大雪 / 小雪，风和雾也跟着变</span></li>
+          <li><span class="help-k">暂停</span><span class="help-v">让雪停在半空</span></li>
+          <li><span class="help-k">铺平雪地</span><span class="help-v">重新铺平雪面，收走雪人和篝火</span></li>
+          <li><span class="help-k">环视</span><span class="help-v">拖动环视，滚轮或双指缩放</span></li>
+        </ul>
+      </section>
+      <p class="help-tip">桌面端也可以用方向键环视、+ / − 缩放；鼠标移到可互动的物件上会变成手形。</p>
     </div>
   </div>
 
@@ -1418,6 +1599,10 @@ const ROOF = (function () {
 
   return { TH, sinT, cosT, slab, slabBase, down: new THREE.Vector3(0, -sinT, cosT), normal: new THREE.Vector3(0, cosT, sinT), eave: cosT * (a + snowLen / 2), yRidge, width: W + 0.5, len: snowLen };
 })();
+// 烟囱口的世界坐标（小屋局部坐标 (-1.25, yRidge + 1.3, -0.75)）
+cabin.updateMatrixWorld(true);
+const chimneyTop = new THREE.Vector3(-1.25, ROOF.yRidge + 1.3, -0.75);
+cabin.localToWorld(chimneyTop);
 warmGlows.push({ s: makeGlow(0.9, 1.65, 1.95, 2.8, 0.42, cabin), o: 0.42 });
 warmGlows.push({ s: makeGlow(2.4, 1.65, 0.1, 2.6, 0.36, cabin), o: 0.36 });
 const windowLight = new THREE.PointLight(0xffb873, 5, 7.5, 2);
@@ -1552,20 +1737,26 @@ addPine(5.2, -7.2, 2.7, 0.9, 3, 79);
   scene.add(m);
 }
 
-// ---- 石头 ----
+// ---- 石头（每一块都能踢一脚） ----
+const stones = [];
 {
   const rnd = mulberry32(5);
   const list = [[-1.9, 2.7, 0.45], [2.5, 5.3, 0.5], [5.6, 3.0, 0.36], [2.2, -5.4, 0.42]];
-  const parts = [];
   for (const [x, z, r] of list) {
     const g = jitterIcosa(new THREE.IcosahedronGeometry(1, 1), rnd, 0.2);
-    parts.push(part(g, rnd() > 0.5 ? 0x5a5368 : 0x655d70, x, groundHeight(x, z) + BASE_DEPTH + r * 0.12, z, 0, rnd() * TAU, 0, r, r * 0.72, r));
-    obstacles.push({ x, z, r: r * 0.95, h: r * 0.9 });
+    const rotY = rnd() * TAU;
+    const mesh = new THREE.Mesh(mergeParts([
+      part(g, rnd() > 0.5 ? 0x5a5368 : 0x655d70, 0, 0, 0, 0, rotY, 0, r, r * 0.72, r),
+    ]), propMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const y = groundHeight(x, z) + BASE_DEPTH + r * 0.12;
+    mesh.position.set(x, y, z);
+    scene.add(mesh);
+    const ob = { x, z, r: r * 0.95, h: r * 0.9 };
+    obstacles.push(ob);
+    stones.push({ mesh, r, homeX: x, homeZ: z, homeY: y, homeRot: rotY, x, y, z, vx: 0, vy: 0, vz: 0, spinX: 0, spinZ: 0, moving: false, ob });
   }
-  const m = new THREE.Mesh(mergeParts(parts), propMat);
-  m.castShadow = true;
-  m.receiveShadow = true;
-  scene.add(m);
   // 柴垛也当作一个圆形障碍
   const cr = Math.cos(CABIN.rot), sr = Math.sin(CABIN.rot);
   obstacles.push({ x: CABIN.x + 2.7 * cr - 0.6 * sr, z: CABIN.z - 2.7 * sr - 0.6 * cr, r: 0.55, h: 0.7 });
@@ -1696,7 +1887,7 @@ void main() {
 })();
 
 // ---------- 飞溅的雪粒（CPU 物理） ----------
-// kind: 0 雪雾  1 雪块  2 贴地吹雪  3 雪烟
+// kind: 0 雪雾  1 雪块  2 贴地吹雪  3 雪烟  4 火星  5 炊烟
 const PMAX = 7000;
 const pPos = new Float32Array(PMAX * 3), pVel = new Float32Array(PMAX * 3);
 const pSize = new Float32Array(PMAX), pAlpha = new Float32Array(PMAX);
@@ -1815,8 +2006,8 @@ function updateParticles(dt, time) {
       vz += (wz * 0.9 - vz) * k;
       vy += (Math.sin(i * 12.9898 + time * 9.0) * 0.7 - 0.9) * dt;
     } else {
-      const g = kind === 1 ? 9.8 : kind === 3 ? 0.9 : kind === 4 ? -1.3 : 6.2;
-      const drag = kind === 1 ? 0.4 : kind === 3 ? 2.4 : kind === 4 ? 1.1 : 1.6;
+      const g = kind === 1 ? 9.8 : kind === 3 ? 0.9 : kind === 4 ? -1.3 : kind === 5 ? -0.55 : 6.2;
+      const drag = kind === 1 ? 0.4 : kind === 3 ? 2.4 : kind === 4 ? 1.1 : kind === 5 ? 1.45 : 1.6;
       const k = Math.exp(-drag * dt);
       vx = vx * k + wx * (1 - k) * 0.8;
       vy = vy * k - g * dt;
@@ -1837,7 +2028,7 @@ function updateParticles(dt, time) {
     pPos[o] = x; pPos[o + 2] = z;
     pVel[o] = vx; pVel[o + 1] = vy; pVel[o + 2] = vz;
     const t = life / pMax[i];
-    pAlpha[i] = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 12 + 0.25) * (kind === 1 ? 0.95 : kind === 3 ? 0.4 : kind === 4 ? 1 : kind === 2 ? 0.55 : 0.62);
+    pAlpha[i] = Math.min(1, t * 2.6) * Math.min(1, (1 - t) * 12 + 0.25) * (kind === 1 ? 0.95 : kind === 3 ? 0.4 : kind === 4 ? 1 : kind === 5 ? 0.42 : kind === 2 ? 0.55 : 0.62);
     i++;
   }
   sprayGeo.setDrawRange(0, pCount);
@@ -2652,9 +2843,10 @@ function updateThrown(dt) {
   }
 }
 
-// ===== 篝火：把火边一圈雪化成湿痕 =====
+// ===== 篝火：院子里常驻一处未点燃的火塘，点一下才生火，把火边一圈雪化成湿痕 =====
 const EMBER_TINT = [2.6, 0.85, 0.3];
-const fire = { phase: 'idle', t: 0, site: null, group: null, flames: [], glows: [], meltT: 0 };
+const FIRE_SITE = { x: 1.7, z: 3.2 };
+const fire = { phase: 'idle', t: 0, site: FIRE_SITE, group: null, flames: [], glows: [], meltT: 0 };
 const _fw = new THREE.Vector3();
 
 // 优先挑镜头看得见的位置，免得物件堆在屋子背后
@@ -2667,34 +2859,23 @@ function frontOfCamera(x, z, minDot, minD, maxD) {
   return (dx * _fw.x + dz * _fw.z) / (d * fl) >= minDot;
 }
 
-function pickFireSite() {
-  for (let pass = 0; pass < 2; pass++) {
-    for (let k = 0; k < 40; k++) {
-      const x = rr(-3.2, 3.2), z = rr(0.6, 4.2);
-      if (!clearOf(x, z, 1.5)) continue;
-      if (snowman.built && Math.hypot(x - snowman.x, z - snowman.z) < 2.6) continue;
-      if (pass === 0 && !frontOfCamera(x, z, 0.3, 4.5, 10)) continue;
-      return { x, z };
-    }
-  }
-  return { x: -0.4, z: 3.6 };
-}
-
-function buildFire() {
-  const site = pickFireSite();
+function buildFirePit() {
+  const site = FIRE_SITE;
   fire.site = site;
   const g = new THREE.Group();
   g.position.set(site.x, field.heightAt(site.x, site.z), site.z);
   const rnd = mulberry32(4242);
   const parts = [];
-  // 围着火堆的一圈石头
+  // 围着火塘的一圈石头
   for (let i = 0; i < 9; i++) {
     const a = i / 9 * TAU + rnd() * 0.25;
-    const rad = 0.5 + rnd() * 0.07;
-    const s = 0.1 + rnd() * 0.06;
+    const rad = 0.56 + rnd() * 0.07;
+    const s = 0.12 + rnd() * 0.06;
     parts.push(part(lumpGeo, i % 2 ? 0x59525f : 0x4b4553,
-      Math.cos(a) * rad, 0.02, Math.sin(a) * rad, rnd(), rnd() * TAU, 0, s, s * 0.7, s * 0.95));
+      Math.cos(a) * rad, 0.04, Math.sin(a) * rad, rnd(), rnd() * TAU, 0, s, s * 0.72, s * 0.95));
   }
+  // 灰烬底
+  parts.push(cyl(0.4, 0.44, 0.05, 10, 0x2c2530, 0, 0.025, 0));
   // 交叉架起的柴
   for (let i = 0; i < 4; i++) {
     const a = i / 4 * Math.PI + 0.3;
@@ -2719,27 +2900,27 @@ function buildFire() {
     });
     const m = new THREE.Mesh(new THREE.ConeGeometry(0.16 - i * 0.032, h, 6, 1), mat);
     m.position.set((i - 1) * 0.055, 0.18 + h / 2, 0.02 - i * 0.03);
+    m.visible = false;
     g.add(m);
     fire.flames.push(m);
   }
   fire.glows.push(makeGlow(0, 0.42, 0, 2.9, 0, g));
   fire.glows.push(makeGlow(0, 0.2, 0, 1.2, 0, g));
-  g.visible = false;
   scene.add(g);
   fire.group = g;
+  obstacles.push({ x: site.x, z: site.z, r: 0.58, h: 0.5 });
   fireLight.position.set(site.x, g.position.y + 0.7, site.z);
 }
 
 function startFire() {
   if (fire.phase !== 'idle') return false;
-  if (!fire.group) buildFire();
-  fire.group.visible = true;
+  if (!fire.group) buildFirePit();
   fire.group.position.y = field.heightAt(fire.site.x, fire.site.z);
   fireLight.position.set(fire.site.x, fire.group.position.y + 0.7, fire.site.z);
   fire.phase = 'ignite';
   fire.t = 0;
   fire.meltT = 0;
-  for (const m of fire.flames) m.material.opacity = 0;
+  for (const m of fire.flames) { m.material.opacity = 0; }
   return true;
 }
 
@@ -2747,11 +2928,13 @@ function resetFire() {
   fire.phase = 'idle';
   fire.t = 0;
   fireLight.intensity = 0;
-  if (!fire.group) return;
-  fire.group.visible = false;
-  for (const m of fire.flames) { m.visible = false; m.material.opacity = 0; }
-  for (const s of fire.glows) s.material.opacity = 0;
+  if (fire.group) {
+    fire.group.position.y = field.heightAt(fire.site.x, fire.site.z);
+    for (const m of fire.flames) { m.visible = false; m.material.opacity = 0; }
+    for (const s of fire.glows) s.material.opacity = 0;
+  }
 }
+buildFirePit();
 
 function fireLevel() {
   if (fire.phase === 'ignite') return smoothstep(0, 1, fire.t / 0.9);
@@ -2817,7 +3000,7 @@ function updateFire(dt, time) {
 }
 
 // ===== 堆雪人：三个雪球滚进院子，一层层叠起来 =====
-const snowman = { t: 0, active: false, built: false, x: 0, z: 0, y: 0, yaw: 0, balls: [], group: null, obstacle: null };
+const snowman = { t: 0, active: false, built: false, x: 0, z: 0, y: 0, yaw: 0, balls: [], group: null, obstacle: null, wobble: 0, wobbleT: 0 };
 
 function removeSnowman() {
   for (const b of snowman.balls) scene.remove(b.mesh);
@@ -2831,6 +3014,8 @@ function removeSnowman() {
   }
   snowman.active = false;
   snowman.built = false;
+  snowman.wobble = 0;
+  snowman.wobbleT = 0;
 }
 
 function pickSnowmanSite() {
@@ -2934,8 +3119,47 @@ function buildSnowmanFace() {
 }
 
 const SNOWMAN_HOP = 0.42;
+function wobbleSnowman() {
+  if (!snowman.built) return false;
+  if (snowman.wobble > 0.25) {
+    setStatus('雪人还在晃呢。', 1.8);
+    return false;
+  }
+  if (paused) setPaused(false);
+  snowman.wobble = 1;
+  snowman.wobbleT = 0;
+  spray(snowman.x, snowman.y + 1.5, snowman.z, 26, 0, 0.7, 0, 1.0, 0.04, 0.8, 0, 0);
+  setStatus('雪人晃了晃，抖落一身浮雪。', 3.5);
+  return true;
+}
+
 function updateSnowman(dt) {
-  if (!snowman.active) return;
+  if (!snowman.active) {
+    if (snowman.wobble > 0 && snowman.built) {
+      snowman.wobbleT += dt;
+      snowman.wobble = Math.max(0, snowman.wobble - dt * 1.7);
+      const w = snowman.wobble;
+      const sw = Math.sin(snowman.wobbleT * 24) * 0.1 * w;
+      if (snowman.group) {
+        snowman.group.rotation.z = sw;
+        snowman.group.position.y = snowman.y + Math.abs(Math.sin(snowman.wobbleT * 12)) * 0.025 * w;
+      }
+      for (const b of snowman.balls) {
+        const h = b.stackY - snowman.y;
+        b.mesh.position.set(snowman.x + Math.sin(sw) * h, snowman.y + Math.cos(sw) * h, snowman.z);
+      }
+      if (rand() < dt * 26 * w) {
+        const a = rand() * TAU, rad = rand() * 0.26;
+        spawnParticle(snowman.x + Math.cos(a) * rad, snowman.y + 1.45 + rand() * 0.2, snowman.z + Math.sin(a) * rad,
+          rr(-0.25, 0.25), rr(0.2, 0.6), rr(-0.25, 0.25), rr(0.035, 0.06), rr(0.6, 1.2), 0, 0);
+      }
+      if (snowman.wobble <= 0) {
+        if (snowman.group) { snowman.group.rotation.z = 0; snowman.group.position.y = snowman.y; }
+        for (const b of snowman.balls) b.mesh.position.set(snowman.x, b.stackY, snowman.z);
+      }
+    }
+    return;
+  }
   snowman.t += dt;
   let moving = false;
   for (const b of snowman.balls) {
@@ -3119,9 +3343,151 @@ function updateBirds(dt, time) {
   if (!list.length) birds.active = false;
 }
 
+// ===== 炊烟：点烟囱，飘出一缕被风带向一边的烟 =====
+const SMOKE_TINT = [0.66, 0.64, 0.76];
+const chimney = { t: 0, active: false };
+function puffChimney() {
+  if (chimney.active && chimney.t < 1.4) {
+    setStatus('炊烟正飘着呢，等它散一散。', 2.5);
+    return false;
+  }
+  if (paused) setPaused(false);
+  chimney.active = true;
+  chimney.t = 0;
+  setStatus('烟囱里飘出一缕炊烟，被风轻轻带向一边。', 4);
+  return true;
+}
+function resetChimney() {
+  chimney.active = false;
+  chimney.t = 0;
+}
+function updateChimney(dt) {
+  if (!chimney.active) return;
+  chimney.t += dt;
+  const T = 2.6;
+  if (chimney.t < T) {
+    const n = Math.round(dt * 24 + rand());
+    for (let i = 0; i < n; i++) {
+      const a = rand() * TAU, rad = rand() * 0.12;
+      spawnParticle(chimneyTop.x + Math.cos(a) * rad, chimneyTop.y + 0.05 + rand() * 0.1, chimneyTop.z + Math.sin(a) * rad,
+        rr(-0.12, 0.12) + wind.x * 0.14, rr(0.55, 1.05), rr(-0.12, 0.12) + wind.z * 0.14,
+        rr(0.13, 0.25), rr(1.6, 2.8), 5, 0, SMOKE_TINT);
+    }
+    if (chimney.t > 0.25 && chimney.t - dt <= 0.25) {
+      spray(chimneyTop.x, chimneyTop.y + 0.04, chimneyTop.z, 10, 0, 0.6, 0, 0.5, 0.07, 1.0, 5, 0, SMOKE_TINT);
+    }
+  }
+  if (chimney.t > T + 3.2) chimney.active = false;
+}
+
+// ===== 石头：踢一脚，蹦跳着滚开并在雪面犁出浅痕 =====
+function kickStone(s) {
+  if (s.moving) {
+    setStatus('石头还在雪里滚呢。', 2);
+    return false;
+  }
+  if (paused) setPaused(false);
+  const dx = s.x - camera.position.x, dz = s.z - camera.position.z;
+  const d = Math.hypot(dx, dz) || 1;
+  s.vx = dx / d * 2.5;
+  s.vz = dz / d * 2.5;
+  s.vy = 1.6;
+  s.spinX = rr(-4.5, 4.5);
+  s.spinZ = rr(-4.5, 4.5);
+  s.moving = true;
+  const y0 = field.heightAt(s.x, s.z);
+  spray(s.x, y0 + 0.08, s.z, 26, -s.vx * 0.2, 1.0, -s.vz * 0.2, 1.5, 0.045, 0.75, 0, 5e-6);
+  spray(s.x, y0 + 0.1, s.z, 6, 0, 0.5, 0, 0.6, 0.14, 1.3, 3, 0);
+  setStatus('石头被踢得蹦了起来，在雪地上留下一道浅痕。', 3.5);
+  return true;
+}
+function updateStones(dt) {
+  for (const s of stones) {
+    if (!s.moving) continue;
+    const h = Math.min(dt, 0.04) / 3;
+    for (let k = 0; k < 3; k++) {
+      const px = s.x, pz = s.z;
+      s.vy -= 9.8 * h;
+      s.x += s.vx * h;
+      s.z += s.vz * h;
+      s.y += s.vy * h;
+      const rest = field.heightAt(s.x, s.z) + s.r * 0.55;
+      if (s.y <= rest) {
+        s.y = rest;
+        if (s.vy < -0.7) {
+          const snowD = field.snowAt(s.x, s.z);
+          field.crater(s.x, s.z, s.r * 0.85, Math.min(snowD * 0.65, 0.06), 0.55, 2.0);
+          spray(s.x, rest - s.r * 0.35, s.z, 18, s.vx * 0.25, 1.1, s.vz * 0.25, 1.5, 0.045, 0.65, 0, 6e-6);
+          s.vy = -s.vy * 0.25;
+        } else {
+          s.vy = 0;
+        }
+        const f = Math.exp(-6 * h);
+        s.vx *= f;
+        s.vz *= f;
+      }
+      const step = Math.hypot(s.x - px, s.z - pz);
+      if (step > 1e-4 && field.inside(s.x, s.z) && s.y - s.r * 0.45 < field.heightAt(s.x, s.z) + 0.12) {
+        const snowD = field.snowAt(s.x, s.z);
+        if (snowD > 0.03) field.groove(px, pz, s.x, s.z, s.r * 0.55, Math.min(0.045, snowD * 0.55), 0.45);
+      }
+    }
+    for (const o of obstacles) {
+      if (o === s.ob) continue;
+      const dx = s.x - o.x, dz = s.z - o.z, d = Math.hypot(dx, dz), lim = o.r + s.r * 0.85;
+      if (d < lim && d > 1e-4 && s.y < o.h + s.r) {
+        const nx = dx / d, nz = dz / d;
+        s.x = o.x + nx * lim;
+        s.z = o.z + nz * lim;
+        const vn = s.vx * nx + s.vz * nz;
+        if (vn < 0) { s.vx -= 1.4 * vn * nx; s.vz -= 1.4 * vn * nz; s.vx *= 0.5; s.vz *= 0.5; }
+      }
+    }
+    s.mesh.position.set(s.x, s.y, s.z);
+    s.mesh.rotation.x += s.spinX * dt;
+    s.mesh.rotation.z += s.spinZ * dt;
+    s.ob.x = s.x;
+    s.ob.z = s.z;
+    if (Math.hypot(s.vx, s.vz) < 0.05 && Math.abs(s.vy) < 0.05) {
+      s.moving = false;
+      s.vx = s.vz = s.vy = 0;
+      s.y = field.heightAt(s.x, s.z) + s.r * 0.55;
+      s.mesh.position.y = s.y;
+    }
+  }
+}
+function resetStones() {
+  for (const s of stones) {
+    s.x = s.homeX; s.z = s.homeZ; s.y = s.homeY;
+    s.vx = s.vz = s.vy = 0;
+    s.moving = false;
+    s.ob.x = s.homeX; s.ob.z = s.homeZ;
+    s.mesh.position.set(s.homeX, s.homeY, s.homeZ);
+    s.mesh.rotation.set(0, s.homeRot, 0);
+  }
+}
+
+// ===== 摇松树：枝头落雪 + 惊飞山雀 + 枯枝坠落 =====
+function pokePine(tree) {
+  if (paused) setPaused(false);
+  shakeTree(tree, 1);
+  const didClump = clumps.length <= 10 && startClump({ tree });
+  const didBirds = !birds.active && startBirds({ tree });
+  const didBranch = !branch.active && startBranch({ tree });
+  if (!didClump && !didBirds && !didBranch) {
+    setStatus('这棵松树刚摇过，雪还没积回来呢。', 2.5);
+    return false;
+  }
+  const parts = [];
+  if (didClump) parts.push('枝头积雪簌簌落下');
+  if (didBirds) parts.push('惊飞几只山雀');
+  if (didBranch) parts.push('还带下一根枯枝');
+  setStatus('摇一摇松树：' + parts.join('，') + '。', 4.5);
+  return true;
+}
+
 // ===== 两个全局效果开关：雪势 与 灯火 =====
 const snowBtn = document.getElementById('snowBtn');
-const lightBtn = document.getElementById('lightBtn');
 let heavy = false;
 let snowRate = 0.00022;
 const HEAVY_RATE = 0.0011;
@@ -3144,10 +3510,6 @@ function setHeavy(v) {
 
 function setLights(v) {
   lightsOn = v;
-  // aria-pressed 与「暂停」一致：按下表示进入了非日常的那一态（灯灭）
-  lightBtn.setAttribute('aria-pressed', String(!v));
-  lightBtn.setAttribute('aria-label', v ? '熄灭屋里的灯' : '点亮屋里的灯');
-  lightBtn.textContent = v ? '熄灯' : '点灯';
   paneMat.emissiveIntensity = v ? 2.3 : 0.06;
   paneMat.color.setHex(v ? 0xffd9a0 : 0x2f2738);
   windowLight.intensity = v ? 5 : 0;
@@ -3158,16 +3520,16 @@ function setLights(v) {
 
 // ===== 调度 =====
 const EVENTS = {
-  fox: { label: '一只狐狸踩着雪走过，留下一串脚印。', start: startFox, busy: () => fox.active },
-  ball: { label: '雪球从坡上滚下来，越滚越大。', start: startBall, busy: () => ball.active },
-  clump: { label: '枝头的积雪簌簌落下，砸出雪坑。', start: startClump, busy: () => clumps.length > 0 },
-  roof: { label: '屋顶的积雪整块滑落，院前堆起雪堆。', start: startRoof, busy: () => roof.state !== 'idle' || roof.grow < 0.95 },
-  gust: { label: '一阵风卷起雪雾，把雪吹向下风处。', start: startGust, busy: () => gust.active },
-  branch: { label: '一根枯枝带着雪坠落在雪地上。', start: startBranch, busy: () => branch.active },
-  snowman: { label: '三个雪球滚进院子，一层层叠成雪人。', start: startSnowman, busy: () => snowman.active || snowman.built, auto: false },
-  fight: { label: '雪球一串接一串飞出去，砸出一地小坑。', start: startFight, busy: () => fight.active },
-  fire: { label: '篝火亮起来，火边的雪慢慢化成水。', start: startFire, busy: () => fire.phase !== 'idle', auto: false },
-  birds: { label: '山雀从枝头一哄而散，抖落一片雪。', start: startBirds, busy: () => birds.active },
+  fox: { label: '一只狐狸踩着雪走过，留下一串脚印。', start: startFox, busy: () => fox.active, busyMsg: '狐狸还在院子里踩雪呢。' },
+  ball: { label: '雪球从坡上滚下来，越滚越大。', start: startBall, busy: () => ball.active, busyMsg: '雪球正从坡上滚下来，稍等片刻。' },
+  clump: { label: '枝头的积雪簌簌落下，砸出雪坑。', start: startClump, busy: () => clumps.length > 0, busyMsg: '枝头的雪刚落过，缓一缓。' },
+  roof: { label: '屋顶的积雪整块滑落，院前堆起雪堆。', start: startRoof, busy: () => roof.state !== 'idle' || roof.grow < 0.95, busyMsg: '屋顶的雪刚滑落，还没重新积起来。' },
+  gust: { label: '一阵风卷起雪雾，把雪吹向下风处。', start: startGust, busy: () => gust.active, busyMsg: '风还没停呢。' },
+  branch: { label: '一根枯枝带着雪坠落在雪地上。', start: startBranch, busy: () => branch.active, busyMsg: '枯枝刚掉下来，地上那根还没被雪埋住。' },
+  snowman: { label: '三个雪球滚进院子，一层层叠成雪人。', start: startSnowman, busy: () => snowman.active || snowman.built, busyMsg: '雪人已经站在院里了，点点它会抖雪。', auto: false },
+  fight: { label: '雪球一串接一串飞出去，砸出一地小坑。', start: startFight, busy: () => fight.active, busyMsg: '雪仗正打得热闹呢。' },
+  fire: { label: '火塘里的篝火亮起来，火边的雪慢慢化成水。', start: startFire, busy: () => fire.phase !== 'idle', busyMsg: '篝火正烧着呢，等它自己慢慢熄吧。', auto: false },
+  birds: { label: '山雀从枝头一哄而散，抖落一片雪。', start: startBirds, busy: () => birds.active, busyMsg: '山雀已经飞远了。' },
 };
 const EVENT_IDS = Object.keys(EVENTS);
 const EVENT_WEIGHT = { fox: 3, ball: 3, clump: 3, roof: 2, gust: 2, branch: 2, snowman: 1, fight: 2, fire: 1, birds: 2 };
@@ -3176,7 +3538,7 @@ function triggerEvent(id, manual) {
   const ev = EVENTS[id];
   if (!ev) return false;
   if (ev.busy() || !ev.start()) {
-    if (manual) setStatus('这件事正在发生，稍等片刻。', 2.5);
+    if (manual) setStatus(ev.busyMsg || '这件事正在发生，稍等片刻。', 2.8);
     return false;
   }
   setStatus(ev.label, 5);
@@ -3264,6 +3626,143 @@ function pickSnow(clientX, clientY) {
   return null;
 }
 
+// ---------- 场景物件点击（解析几何命中测试，不往场景里加碰撞体） ----------
+function rayBox(o, d, x0, y0, z0, x1, y1, z1) {
+  let tmin = -Infinity, tmax = Infinity;
+  const axes = [[o.x, d.x, x0, x1], [o.y, d.y, y0, y1], [o.z, d.z, z0, z1]];
+  for (const [oo, dd, lo, hi] of axes) {
+    if (Math.abs(dd) < 1e-9) { if (oo < lo || oo > hi) return -1; continue; }
+    let t1 = (lo - oo) / dd, t2 = (hi - oo) / dd;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tmin) tmin = t1;
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return -1;
+  }
+  return tmax < 0 ? -1 : (tmin > 0 ? tmin : 0);
+}
+function rayCylinder(o, d, cx, cz, r, y0, y1) {
+  const ox = o.x - cx, oz = o.z - cz;
+  const a = d.x * d.x + d.z * d.z;
+  if (a < 1e-9) return -1;
+  const b = 2 * (ox * d.x + oz * d.z);
+  const c = ox * ox + oz * oz - r * r;
+  const disc = b * b - 4 * a * c;
+  if (disc < 0) return -1;
+  const sq = Math.sqrt(disc);
+  let t = (-b - sq) / (2 * a);
+  if (t < 0) t = (-b + sq) / (2 * a);
+  if (t < 0) return -1;
+  const y = o.y + d.y * t;
+  return y < y0 || y > y1 ? -1 : t;
+}
+function raySphere(o, d, cx, cy, cz, r) {
+  const ox = o.x - cx, oy = o.y - cy, oz = o.z - cz;
+  const b = ox * d.x + oy * d.y + oz * d.z;
+  const c = ox * ox + oy * oy + oz * oz - r * r;
+  const disc = b * b - c;
+  if (disc < 0) return -1;
+  const t = -b - Math.sqrt(disc);
+  return t > 0 ? t : -1;
+}
+
+function hitScene(clientX, clientY) {
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const o = raycaster.ray.origin, d = raycaster.ray.direction;
+  let best = null;
+  const consider = (kind, t, extra) => {
+    if (t > 0 && (!best || t < best.t)) {
+      best = { kind, t };
+      if (extra) Object.assign(best, extra);
+    }
+  };
+  // 火塘
+  {
+    const fy = fire.group ? fire.group.position.y : field.heightAt(fire.site.x, fire.site.z);
+    consider('fire', rayCylinder(o, d, fire.site.x, fire.site.z, 0.72, fy - 0.1, fy + (fire.phase === 'idle' ? 0.82 : 1.05)));
+  }
+  // 路灯
+  consider('lights', rayCylinder(o, d, LAMP.x, LAMP.z, 0.5, lampY - 0.1, lampY + 3.4));
+  // 木屋：烟囱、屋顶、屋身（窗 / 墙）
+  {
+    const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
+    const dx = o.x - CABIN.x, dz = o.z - CABIN.z;
+    const lo = { x: dx * c - dz * s, y: o.y - cabin.position.y, z: dx * s + dz * c };
+    const ld = { x: d.x * c - d.z * s, y: d.y, z: d.x * s + d.z * c };
+    consider('smoke', rayBox(lo, ld, -1.65, 3.95, -1.15, -0.85, ROOF.yRidge + 1.45, -0.35));
+    consider('roof', rayBox(lo, ld, -2.7, 2.25, -2.15, 2.7, 4.1, 2.2));
+    consider('lights', rayBox(lo, ld, -2.4, 0.05, -2.05, 2.4, 2.6, 2.05));
+  }
+  // 松树
+  for (const t of pines) {
+    const y0 = t.group.position.y;
+    const tt = rayCylinder(o, d, t.x, t.z, t.r * 0.9, y0 + 0.1, y0 + t.h);
+    if (tt > 0) consider('pine', tt, { tree: t });
+  }
+  // 雪人
+  if (snowman.built) {
+    consider('snowman', rayCylinder(o, d, snowman.x, snowman.z, 0.6, snowman.y - 0.05, snowman.y + 1.9));
+  }
+  // 石头
+  for (const st of stones) {
+    const tt = raySphere(o, d, st.x, st.y, st.z, st.r * 1.35);
+    if (tt > 0) consider('stone', tt, { stone: st });
+  }
+  return best;
+}
+
+function activateHit(hit) {
+  if (paused && hit.kind !== 'lights') setPaused(false);
+  switch (hit.kind) {
+    case 'roof': triggerEvent('roof', true); return true;
+    case 'smoke': puffChimney(); return true;
+    case 'lights': setLights(!lightsOn); return true;
+    case 'fire': triggerEvent('fire', true); return true;
+    case 'pine': pokePine(hit.tree); return true;
+    case 'snowman': wobbleSnowman(); return true;
+    case 'stone': kickStone(hit.stone); return true;
+  }
+  return false;
+}
+
+function handleSceneClick(clientX, clientY) {
+  const hit = hitScene(clientX, clientY);
+  const snow = pickSnow(clientX, clientY);
+  let snowT = Infinity;
+  if (snow) snowT = Math.hypot(snow.x - camera.position.x, snow.y - camera.position.y, snow.z - camera.position.z);
+  if (hit && hit.t < snowT + 0.2) {
+    activateHit(hit);
+    return;
+  }
+  if (!snow) return;
+  // 点在雪坡上：滚雪球
+  if (field.inside(snow.x, snow.z) && Math.hypot(snow.x - HILL_X, snow.z - HILL_Z) < 2.6) {
+    if (paused) setPaused(false);
+    triggerEvent('ball', true);
+    return;
+  }
+  if (paused) setPaused(false);
+  throwBall(snow);
+  setStatus('雪球砸出一个雪坑。', 3);
+}
+
+function updateHover(clientX, clientY) {
+  if (carveMode) { canvas.classList.remove('hot'); return; }
+  const snow = pickSnow(clientX, clientY);
+  const hit = hitScene(clientX, clientY);
+  let hot = false;
+  if (hit) {
+    if (!snow) hot = true;
+    else {
+      const snowT = Math.hypot(snow.x - camera.position.x, snow.y - camera.position.y, snow.z - camera.position.z);
+      hot = hit.t < snowT + 0.2;
+    }
+  }
+  if (!hot && snow && field.inside(snow.x, snow.z) && Math.hypot(snow.x - HILL_X, snow.z - HILL_Z) < 2.6) hot = true;
+  canvas.classList.toggle('hot', hot);
+}
+
 function carveAt(p) {
   if (!field.inside(p.x, p.z)) return;
   const depth = Math.min(field.snowAt(p.x, p.z) * 0.8, 0.11);
@@ -3290,6 +3789,7 @@ canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有可捕获的指针 */ }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvas.classList.add('dragging');
+  canvas.classList.remove('hot');
   view.idle = 0;
   if (pointers.size === 1) {
     tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), moved: false };
@@ -3307,7 +3807,10 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId);
-  if (!p) return;
+  if (!p) {
+    if (e.pointerType !== 'touch') updateHover(e.clientX, e.clientY);
+    return;
+  }
   const dx = e.clientX - p.x, dy = e.clientY - p.y;
   p.x = e.clientX; p.y = e.clientY;
   view.idle = 0;
@@ -3338,18 +3841,16 @@ function pointerEnd(e) {
   pointers.delete(e.pointerId);
   if (pointers.size === 0) canvas.classList.remove('dragging');
   if (tapStart && !tapStart.moved && e.type === 'pointerup' && performance.now() - tapStart.t < 400 && !carveMode) {
-    const hit = pickSnow(e.clientX, e.clientY);
-    if (hit) {
-      throwBall(hit);
-      setStatus('雪球砸出一个雪坑。', 3);
-    }
+    handleSceneClick(e.clientX, e.clientY);
   }
   tapStart = null;
   carveLast = null;
   pinchDist = 0;
+  if (e.type === 'pointerup' && e.pointerType !== 'touch') updateHover(e.clientX, e.clientY);
 }
 canvas.addEventListener('pointerup', pointerEnd);
 canvas.addEventListener('pointercancel', pointerEnd);
+canvas.addEventListener('pointerleave', () => canvas.classList.remove('hot'));
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   view.tDist = clamp(view.tDist * Math.exp(e.deltaY * 0.0011), D_MIN, D_MAX);
@@ -3372,6 +3873,12 @@ canvas.addEventListener('keydown', (e) => {
 const carveBtn = document.getElementById('carveBtn');
 const pauseBtn = document.getElementById('pauseBtn');
 const resetBtn = document.getElementById('resetBtn');
+const menuBtn = document.getElementById('menuBtn');
+const panelEl = document.getElementById('panel');
+const helpBtn = document.getElementById('helpBtn');
+const helpEl = document.getElementById('help');
+const helpClose = document.getElementById('helpClose');
+let helpOpen = false;
 
 function setPaused(v) {
   paused = v;
@@ -3382,17 +3889,42 @@ function setCarve(v) {
   carveMode = v;
   carveBtn.setAttribute('aria-pressed', String(v));
   canvas.classList.toggle('carving', v);
+  if (v) canvas.classList.remove('hot');
+}
+function setMenu(open) {
+  panelEl.classList.toggle('open', open);
+  menuBtn.setAttribute('aria-expanded', String(open));
+}
+let helpTimer = 0;
+function setHelp(open) {
+  helpOpen = open;
+  clearTimeout(helpTimer);
+  helpEl.setAttribute('aria-hidden', String(!open));
+  helpBtn.setAttribute('aria-expanded', String(open));
+  if (open) {
+    setMenu(false);
+    helpEl.hidden = false;
+    void helpEl.offsetWidth; // 让过渡从隐藏态起步
+    helpEl.classList.add('open');
+    helpClose.focus({ preventScroll: true });
+  } else {
+    helpEl.classList.remove('open');
+    helpTimer = setTimeout(() => { if (!helpOpen) helpEl.hidden = true; }, 300);
+    if (helpEl.contains(document.activeElement)) helpBtn.focus({ preventScroll: true });
+  }
 }
 
+menuBtn.addEventListener('click', () => setMenu(!panelEl.classList.contains('open')));
 document.querySelectorAll('[data-event]').forEach((btn) => {
   btn.addEventListener('click', () => {
     if (paused) setPaused(false);
     triggerEvent(btn.getAttribute('data-event'), true);
+    setMenu(false);
   });
 });
 carveBtn.addEventListener('click', () => {
   setCarve(!carveMode);
-  setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟。' : '轻点雪地可以扔雪球。', 3.5);
+  setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟。' : '轻点场景：点雪地扔雪球，点物件互动。', 3.5);
 });
 pauseBtn.addEventListener('click', () => {
   setPaused(!paused);
@@ -3401,9 +3933,6 @@ pauseBtn.addEventListener('click', () => {
 snowBtn.addEventListener('click', () => {
   if (paused) setPaused(false);
   setHeavy(!heavy);
-});
-lightBtn.addEventListener('click', () => {
-  setLights(!lightsOn);
 });
 resetBtn.addEventListener('click', () => {
   field.reset();
@@ -3414,9 +3943,23 @@ resetBtn.addEventListener('click', () => {
   ROOF.slab.position.copy(ROOF.slabBase);
   removeSnowman();
   resetFire();
+  resetStones();
+  resetChimney();
   fight.queue.length = 0;
   fight.active = false;
   setStatus('雪地已重新铺平。', 3);
+  setMenu(false);
+});
+helpBtn.addEventListener('click', () => setHelp(!helpOpen));
+helpClose.addEventListener('click', () => setHelp(false));
+helpEl.addEventListener('click', (e) => {
+  if (e.target === helpEl) setHelp(false);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' || e.key === 'Esc') {
+    if (helpOpen) setHelp(false);
+    else if (panelEl.classList.contains('open')) { setMenu(false); menuBtn.focus({ preventScroll: true }); }
+  }
 });
 
 // ---------- 主循环 ----------
@@ -3460,6 +4003,8 @@ function step(dt) {
   updateFire(dt, simTime);
   updateFight(dt);
   updateBirds(dt, simTime);
+  updateStones(dt);
+  updateChimney(dt);
   updateParticles(dt, simTime);
   wind.ox += wind.x * dt;
   wind.oz += wind.z * dt;
@@ -3514,7 +4059,7 @@ document.addEventListener('visibilitychange', () => {
 onResize();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, pCount: () => pCount };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, hitScene, handleSceneClick, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
 }
 
 if (COVER) {
