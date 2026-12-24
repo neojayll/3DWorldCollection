@@ -788,6 +788,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   // every quad a visible plate (crumpled-paper look). Props stay hard-faceted because
   // facetColors hands out per-triangle normals on non-indexed geometry.
   var groundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false });
+  // props and ballast get snow colour only (no per-normal vertex push, which would
+  // pull separate box/cone faces apart); track ballast shares the plowed channel
+  var propMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false });
+  var bedMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false });
 
   // normal-weighted snow: upward faces collect snow, walls stay bare
   var groundSnowU = { value: 0 }, stoneSnowU = { value: 0 };
@@ -917,21 +921,30 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     '  return vec2(dx, dz);',
     '}'
   ].join('\n');
-  function snowChunks(plow) {
-    var vc = 'uniform float uSnow;\nvarying float vSnowKeep;\nvarying float vSnowH;\nvarying vec2 vSnowXZ;', fc = 'uniform float uSnow;\nuniform vec3 uSnowCol;\nvarying float vSnowKeep;\nvarying float vSnowH;\nvarying vec2 vSnowXZ;\n' + SNOW_RELIEF_GLSL;
+  var SNOW_GROUND, SNOW_STONE, SNOW_PROP, SNOW_BED, SNOW_PLAIN;
+  // mode: 'ground' (terrain height-field relief), 'stone' (stone + viaduct deck),
+  // 'prop' (houses, trees, rocks: snow colour only), 'bed' (ballast shoulder: snow
+  // cleared over the exact same footprint as trackSnow), 'plain' (train: tint only)
+  function snowChunks(mode) {
+    var vc = 'uniform float uSnow;\nuniform float uPlowX;\nuniform float uTunX;\nvarying float vSnowKeep;\nvarying float vSnowH;\nvarying vec2 vSnowXZ;\n' + SNOW_RELIEF_GLSL;
+    var fc = 'uniform float uSnow;\nuniform vec3 uSnowCol;\nvarying float vSnowKeep;\nvarying float vSnowH;\nvarying vec2 vSnowXZ;\n' + SNOW_RELIEF_GLSL;
     var v = [
       '#include <begin_vertex>',
       'vSnowKeep = 1.0;',
       'vSnowH = 1.0;',
       'if (uSnow > 0.001) {',
-      '  float sMask = smoothstep(0.15, 0.5, objectNormal.y);'
+      '  float sMask = smoothstep(0.15, 0.5, objectNormal.y);',
+      '  vec4 sScn = vec4(transformed, 1.0);',
+      '  #ifdef USE_INSTANCING',
+      '    sScn = instanceMatrix * sScn;',
+      '  #endif',
+      '  sScn = modelMatrix * sScn;',
+      '  vSnowXZ = sScn.xz;'
     ];
     var bn = '';
-    if (plow) {
-      vc = 'uniform float uSnow;\nuniform float uPlowX;\nuniform float uTunX;\nvarying float vSnowKeep;\nvarying float vSnowH;\nvarying vec2 vSnowXZ;\n' + SNOW_RELIEF_GLSL;
-      // drift relief: the cap is not a blanket of constant thickness, it swells into
-      // dunes and sags in between, and those slopes tilt the surface normal so the
-      // light reads the undulation even in the flat-shaded day
+    if (mode === 'ground') {
+      // terrain vertices are shared/smooth, and relief pushes straight up so
+      // slopes never slide sideways or pull away from props sitting on them
       bn = [
         '#include <beginnormal_vertex>',
         'if (uSnow > 0.001) {',
@@ -946,43 +959,37 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         '}'
       ].join('\n');
       v.push(
-        '  vec4 sScn = vec4(transformed, 1.0);',
-        '  #ifdef USE_INSTANCING',
-        '    sScn = instanceMatrix * sScn;',
-        '  #endif',
-        '  sScn = modelMatrix * sScn;',
-        '  vSnowXZ = sScn.xz;',
-        '  float sCh = (1.0 - smoothstep(1.8, 2.6, abs(sScn.z))) * (1.0 - smoothstep(uPlowX - 4.0, uPlowX + 1.5, sScn.x));',
-        // the bore itself stays bare, but the earth mound it runs through keeps its snow
+        // the bore itself stays bare (unless this mesh is the tunnel earth mound)
         '  float sTn = uTunCut * (1.0 - smoothstep(6.0, 10.0, abs(sScn.z))) * (1.0 - smoothstep(38.0, 44.0, abs(sScn.x - uTunX)));',
-        '  vSnowKeep = (1.0 - sCh) * (1.0 - sTn);',
+        '  vSnowKeep = 1.0 - sTn;',
         '  float sHf = snowHf(sScn.xz);',
         '  vSnowH = smoothstep(0.22, 0.82, sHf);',
-        '  float sH = 0.12 + 1.05 * sHf;',
-        '  transformed += objectNormal * (uSnow * sMask * sH * vSnowKeep);'
+        '  float sH = 0.10 + 0.75 * sHf;',
+        '  transformed.y += uSnow * sMask * sH * vSnowKeep;'
       );
-    } else {
+    } else if (mode === 'stone') {
       v.push(
-        '  vec4 sScn = vec4(transformed, 1.0);',
-        '  #ifdef USE_INSTANCING',
-        '    sScn = instanceMatrix * sScn;',
-        '  #endif',
-        '  sScn = modelMatrix * sScn;',
-        '  vSnowXZ = sScn.xz;',
-        '  transformed += objectNormal * (uSnow * sMask * 0.22 * vSnowKeep);'
+        // cleared track strip on bridge ballast; outer portal/parapet ledges keep snow
+        '  float sCh = (1.0 - smoothstep(2.75, 3.35, abs(sScn.z))) * (1.0 - smoothstep(uPlowX - 2.0, uPlowX + 2.0, sScn.x));',
+        '  float sTn = uTunCut * (1.0 - smoothstep(2.4, 4.0, abs(sScn.z))) * (1.0 - smoothstep(38.0, 44.0, abs(sScn.x - uTunX)));',
+        '  vSnowKeep = (1.0 - sCh) * (1.0 - sTn);'
+      );
+    } else if (mode === 'bed') {
+      // matches trackSnow's behind*chan clearing (uPlowX-2..+2, |z| 2.75..3.35) and
+      // its tunnel fade so ballast and track snow never overlap or leave a gap
+      v.push(
+        '  float bBehind = 1.0 - smoothstep(uPlowX - 2.0, uPlowX + 2.0, sScn.x);',
+        '  float bChan = 1.0 - smoothstep(2.75, 3.35, abs(sScn.z));',
+        '  vSnowKeep = (1.0 - bBehind * bChan) * smoothstep(38.0, 44.0, abs(sScn.x - uTunX));'
       );
     }
     v.push('}', '');
-    // the drifts self-shade a touch so their rises catch the light and the troughs
-    // sit cooler, even on a shaded slope or under an overcast sky
-    var f = '#include <normal_fragment_begin>\nif (uSnow > 0.001) {\n  float sfH = snowHf(vSnowXZ);\n  float sfR = 0.5 + 0.5 * sin(vSnowXZ.x * 0.71 + vSnowXZ.y * 0.33 + 1.7) * sin(vSnowXZ.y * 0.93 - vSnowXZ.x * 0.27 + 0.4);\n  float sfB = sfH * 0.68 + sfR * 0.32;\n  float sfS = smoothstep(0.20, 0.84, sfB);\n  vec3 sCol = uSnowCol * mix(vec3(0.78, 0.84, 0.94), vec3(1.06, 1.06, 1.04), sfS);\n  diffuseColor.rgb = mix(diffuseColor.rgb, sCol, uSnow * smoothstep(0.15, 0.5, normal.y) * vSnowKeep);\n}';
-    // after lighting: bright daylight clips the snow to flat white, so the drifts
-    // also cool and darken the FINAL light (crests stay white, troughs drop to
-    // blue-shadow), which reads as undulating snow at noon as well as at night
+    var f = '#include <normal_fragment_begin>\nif (uSnow > 0.001) {\n  float sfH = snowHf(vSnowXZ);\n  float sfR = 0.5 + 0.5 * sin(vSnowXZ.x * 0.71 + vSnowXZ.y * 0.33 + 1.7) * sin(vSnowXZ.y * 0.93 - vSnowXZ.x * 0.27 + 0.4);\n  float sfB = sfH * 0.68 + sfR * 0.32;\n  float sfS = smoothstep(0.20, 0.84, sfB);\n  vec3 sCol = uSnowCol * mix(vec3(0.78, 0.84, 0.94), vec3(1.06, 1.06, 1.04), sfS);\n  diffuseColor.rgb = mix(diffuseColor.rgb, sCol, min(1.0, uSnow * 1.18) * smoothstep(0.15, 0.5, normal.y) * vSnowKeep);\n}';
     var fo = 'if (uSnow > 0.001) {\n  float ofH = snowHf(vSnowXZ);\n  float ofR = 0.5 + 0.5 * sin(vSnowXZ.x * 0.71 + vSnowXZ.y * 0.33 + 1.7) * sin(vSnowXZ.y * 0.93 - vSnowXZ.x * 0.27 + 0.4);\n  float ofS = smoothstep(0.20, 0.84, ofH * 0.68 + ofR * 0.32);\n  float ofM = uSnow * smoothstep(0.15, 0.5, normal.y) * vSnowKeep;\n  gl_FragColor.rgb *= mix(vec3(1.0), mix(vec3(0.70, 0.78, 0.93), vec3(1.03), ofS), ofM);\n}';
     return { vc: vc, v: v.join('\n'), bn: bn, fc: fc, f: f, o: fo };
   }
-  var SNOW_PLAIN = snowChunks(false), SNOW_PLOW = snowChunks(true);
+  SNOW_GROUND = snowChunks('ground'); SNOW_STONE = snowChunks('stone');
+  SNOW_PROP = snowChunks('prop'); SNOW_BED = snowChunks('bed'); SNOW_PLAIN = snowChunks('plain');
   var tunCutOnU = { value: 1 }, tunCutOffU = { value: 0 };
   // World-space phase keeps neighbouring tiles in step; aSway^2 pins the roots
   // while the tips lean with a slow gust envelope plus a faster flutter.
@@ -1017,7 +1024,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       var su = mat.userData.snowU;
       if (su) {
-        var sn = SNOW_PLOW;
+        var smode = mat.userData.snowMode || 'stone';
+        var sn = smode === 'ground' ? SNOW_GROUND : (smode === 'prop' ? SNOW_PROP : (smode === 'bed' ? SNOW_BED : (smode === 'plain' ? SNOW_PLAIN : SNOW_STONE)));
         shader.uniforms.uSnow = su;
         shader.uniforms.uSnowCol = snowColU;
         shader.uniforms.uPlowX = plowXU;
@@ -1035,10 +1043,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     };
     // no uuid in the key: recycled tiles get fresh window materials every few
     // seconds, and a per-material key would recompile identical shaders each time
-    mat.customProgramCacheKey = function () { return (mat.userData.snowU ? (mat.userData.snowU === groundSnowU ? 'bend-snow-g' : 'bend-snow-s') : 'bend') + (mat.userData.grassWind ? '-grass' : ''); };
+    mat.customProgramCacheKey = function () { return (mat.userData.snowU ? ('bend-snow-' + (mat.userData.snowMode || 'stone')) : 'bend') + (mat.userData.grassWind ? '-grass' : ''); };
     return mat;
   }
-  function snowify(mat, u) { mat.userData.snowU = u; return bendify(mat); }
+  function snowify(mat, u, mode) { mat.userData.snowU = u; mat.userData.snowMode = mode || 'stone'; return bendify(mat); }
   // snow without the world bend: the train stays rigid while the world curves
   function snowOnly(mat, u) {
     mat.onBeforeCompile = function (shader) {
@@ -1055,12 +1063,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     mat.customProgramCacheKey = function () { return 'snow-only'; };
     return mat;
   }
-  snowify(groundMat, groundSnowU);
+  snowify(groundMat, groundSnowU, 'ground');
+  snowify(propMat, groundSnowU, 'prop');
+  snowify(bedMat, trackSnowU, 'bed');
   // the tunnel earth mound keeps its snow relief right up to the portals: only
   // the bore corridor itself has its cap cut away
-  var moundMat = snowify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false }), groundSnowU);
+  var moundMat = snowify(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, flatShading: false }), groundSnowU, 'ground');
   moundMat.userData.tunCut = false;
-  snowify(stoneMat, stoneSnowU);
+  snowify(stoneMat, stoneSnowU, 'stone');
   // molten rock: unlit, so lava pools and the crater glow at any hour; the tint is
   // pulsed per frame from the eruption state
   var lavaMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide });
@@ -2789,7 +2799,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         // buried under a corridor-flattened field, i.e. a hard step at the seam.
         var tn = groundHeightAt(w + x, sg * 10);
         var fill = Math.max(0, y0 - 0.4 - tn);
-        var ws = fill > 0.05 ? Math.min(18, 3.5 + fill * 1.25) : 3.5;
+        var ws = fill > 0.05 ? Math.min(10, 3.5 + fill * 1.35) : 3.5;
         var t = groundHeightAt(w + x, sg * ws);
         if (fill <= 0.05) t = Math.min(t, y0 - 0.45);
         toes.push([sg * ws, t - 0.35]);
@@ -2799,21 +2809,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     function bandCol(b, x) {
       if (b === 2) cc.copy(ballA).lerp(ballB, rnd());
       else if (b === 1 || b === 3) cc.copy(ballA).lerp(ballB, 0.3 + rnd() * 0.3);
-      else { var p = paramsAt(w + x); cc.copy(p.cA).lerp(p.cB, 0.3 + rnd() * 0.5); }
+      else { cc.set('#635843').lerp(ballB, 0.2 + rnd() * 0.3); }
       return cc;
     }
-    var prev = sec(x0);
-    for (var x = x0 + step; x <= x1 + 0.01; x += step) {
+    var prev = sec(x0), px = x0;
+    for (var x = x0 + step; px < x1 - 0.0001; x += step) {
       var cx = Math.min(x, x1), cur = sec(cx);
       for (var b = 0; b < 5; b++) {
         var a0 = prev[b], a1 = prev[b + 1], b0 = cur[b], b1 = cur[b + 1];
-        var c0 = bandCol(b, cx - step).clone(), c1 = bandCol(b, cx).clone();
-        pos.push(cx - step, a0[1], a0[0], cx, b1[1], b1[0], cx, b0[1], b0[0]);
-        pos.push(cx - step, a0[1], a0[0], cx - step, a1[1], a1[0], cx, b1[1], b1[0]);
+        var c0 = bandCol(b, px).clone(), c1 = bandCol(b, cx).clone();
+        pos.push(px, a0[1], a0[0], cx, b1[1], b1[0], cx, b0[1], b0[0]);
+        pos.push(px, a0[1], a0[0], px, a1[1], a1[0], cx, b1[1], b1[0]);
         for (var v = 0; v < 3; v++) col.push(c0.r, c0.g, c0.b);
         for (v = 0; v < 3; v++) col.push(c1.r, c1.g, c1.b);
       }
-      prev = cur;
+      px = cx; prev = cur;
     }
     var g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
@@ -2852,7 +2862,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   function buildTile(idx, w) {
     var group = new THREE.Group();
-    var parts = [], winParts = [];
+    var parts = [], propParts = [], winParts = [];
     var glowStart = glowRecs.length;
     var tileWinMat = bendify(villageWinMat.clone());
     if (villageWinMats[idx]) villageWinMats[idx].dispose();
@@ -2871,7 +2881,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       return corridorH(h, wx, z);
     };
     _tileGH = gH;
-    var ctx = { idx: idx, w: w, group: group, parts: parts, flat: [], winParts: winParts, grass: [], gH: gH };
+    var ctx = { idx: idx, w: w, group: group, parts: propParts, flat: [], winParts: winParts, grass: [], gH: gH };
 
     // ground mesh, per-vertex biome blend. 24 x 84 segments over 48 x 420 m is a
     // 2 m x 5 m grid: fine enough for the shortest wavelength in profileH, so the
@@ -2994,8 +3004,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var B = rScan.end;
       if (B > w - 24 && B < w + 24 && trackAt(B - 1) !== trackAt(B + 1)) {
         var lx = B - w, bot = Math.min(gH(lx, 0), -2) - 1.2;
-        parts.push(facetColors(box(2.4, 1.3 - bot, 8.8, lx, (1.3 + bot) / 2, 0), '#5a5a62', '#6e6e76', stonePickT));
-        parts.push(facetColors(box(2.8, 0.3, 9.2, lx, 1.15, 0), '#62626a', '#76767e', stonePickT));
+        propParts.push(facetColors(box(2.4, 1.3 - bot, 8.8, lx, (1.3 + bot) / 2, 0), '#5a5a62', '#6e6e76', stonePickT));
+        propParts.push(facetColors(box(2.8, 0.3, 9.2, lx, 1.15, 0), '#62626a', '#76767e', stonePickT));
       }
       var rPrev = rScan;
       if (rScan.end >= w + 24) break;
@@ -3014,7 +3024,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
 
     if (parts.length) {
-      var merged = new THREE.Mesh(mergeGeos(parts), groundMat);
+      var bedMesh = new THREE.Mesh(mergeGeos(parts), bedMat);
+      bedMesh.name = 'embankment';
+      bedMesh.receiveShadow = true;
+      bedMesh.castShadow = true;
+      bedMesh.customDepthMaterial = worldDepthMat;
+      group.add(bedMesh);
+    }
+    if (propParts.length) {
+      var merged = new THREE.Mesh(mergeGeos(propParts), propMat);
       merged.name = 'tile';
       merged.receiveShadow = true;
       merged.castShadow = true;
@@ -3059,7 +3077,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function disposeGroup(group) {
     group.traverse(function (o) {
       if (o.geometry) o.geometry.dispose();
-      if (o.material && o.material !== stoneMat && o.material !== groundMat && o.material !== darkMat &&
+      if (o.material && o.material !== stoneMat && o.material !== groundMat && o.material !== propMat && o.material !== bedMat && o.material !== darkMat &&
           o.material !== riverMat && o.material !== lampBulbMat && o.material !== sigRedMat &&
           o.material !== foamMat && o.material !== lavaMat && villageWinMats.indexOf(o.material) < 0) {
         o.material.dispose();
@@ -4087,10 +4105,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // portal facades with an arch opening
     [-40, 40].forEach(function (px) {
       var shape = new THREE.Shape();
-      shape.moveTo(-7.4, -1);
-      shape.lineTo(7.4, -1);
-      shape.lineTo(7.4, 10.4);
-      shape.lineTo(-7.4, 10.4);
+      shape.moveTo(-6.8, -1);
+      shape.lineTo(6.8, -1);
+      shape.lineTo(6.8, 6.2);
+      shape.lineTo(3.1, 9.8);
+      shape.lineTo(-3.1, 9.8);
+      shape.lineTo(-6.8, 6.2);
       shape.closePath();
       var hole = new THREE.Path();
       hole.moveTo(-4.4, -1);
@@ -4104,7 +4124,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       fg.translate(px + (px > 0 ? 0 : -1.4), 0, 0);
       parts.push(facetColors(fg, '#5a5a62', '#6e6e76', function (cx, cy) { return clamp(cy / 10, 0, 1) * 0.6 + rnd() * 0.15; }));
       // lintel band + keystone
-      add(box(1.6, 1.1, 15.2, px + (px > 0 ? 0.7 : -0.7), 10.9, 0), '#62626a', '#76767e');
+      add(box(1.6, 0.8, 8.8, px + (px > 0 ? 0.7 : -0.7), 9.15, 0), '#62626a', '#76767e');
       add(box(1.8, 1.3, 1.4, px + (px > 0 ? 0.7 : -0.7), 8.2, 0), '#5c5c64', '#7a7a82');
     });
     var mesh = new THREE.Mesh(mergeGeos(parts), stoneMat);
@@ -4155,8 +4175,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         var wy = smooth(0.4, 1.9, d) * smooth(-1.6, 0.6, py);
         var wz = smooth(7.0, 9.0, Math.abs(pz));
         if (wy <= 0.0001 && wz <= 0.0001) continue;
-        var kk = Math.max(0.86, 1 + 0.14 * Math.sin(px * 0.16 + 0.7) + 0.10 * Math.sin(px * 0.35 + 2.1) + 0.06 * Math.sin(px * 0.62 + 0.3));
-        var zs = Math.max(0.86, 1 + 0.16 * Math.sin(px * 0.17 + 1.1) + 0.09 * Math.sin(px * 0.37 + 0.2));
+        var kk = 1.0 + 0.07 * (0.5 + 0.5 * Math.sin(px * 0.16 + 0.7)) + 0.05 * (0.5 + 0.5 * Math.sin(px * 0.35 + 2.1)) + 0.03 * (0.5 + 0.5 * Math.sin(px * 0.62 + 0.3));
+        var zs = 1.0 + 0.08 * (0.5 + 0.5 * Math.sin(px * 0.17 + 1.1)) + 0.05 * (0.5 + 0.5 * Math.sin(px * 0.37 + 0.2));
         var yT = py * kk;
         var zT = pz * zs;
         mp.setXYZ(pi, px, lerp(py, yT, wy), lerp(pz, zT, wz));
@@ -6263,6 +6283,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (wetness > 0.01) groundMat.color.lerp(C_WET, wetness * 0.55 * (1 - snowAcc));
     groundMat.roughness = lerp(0.95, 0.8, wetness * (1 - snowAcc));
     groundMat.metalness = 0.05 * wetness * (1 - snowAcc);
+    propMat.color.copy(groundMat.color);
+    bedMat.color.copy(groundMat.color);
+    propMat.roughness = groundMat.roughness;
+    bedMat.roughness = groundMat.roughness;
     stoneMat.roughness = lerp(0.95, 0.6, wetness * 0.6);
     stoneMat.color.setScalar(1 + dayF * 0.5 + duskF * 0.1);
     trainMat.color.setScalar(1 + dayF * 0.85 + duskF * 0.15);
@@ -6436,25 +6460,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       toast('驶入 · ' + BIOMES[currentBiome].name);
     }
     if (regions.length > 6) { var dropped = regions.length - 6; regions.splice(0, dropped); crossIdx = Math.max(0, crossIdx - dropped); }
-    // arm the next boundary's transition mechanism as it comes into view
+    // arm only the nearest unscheduled boundary in range; never let a farther
+    // boundary overwrite the active stop / tunnel target (prevents the train from
+    // braking for a far platform or jumping a tunnel centreline ahead of itself)
     for (var ri = 0; ri < regions.length; ri++) {
       var rg = regions[ri];
-      if (!rg.scheduled && rg.start - dist < TRACK_HALF + 100 && rg.start > dist - 80) {
+      if (rg.scheduled) continue;
+      if (rg.start <= dist - 80) { rg.scheduled = true; continue; }
+      if (rg.start - dist >= TRACK_HALF + 100) break;
+      if (rg.mech === 'stop') {
+        if (stopPending) break;
         rg.scheduled = true;
-        if (rg.mech === 'stop') { stopPending = true; haltTargetW = rg.start; }
-        else if (rg.mech === 'tunnel') {
-          // keep the bore + earth hill fully on ground-level track: at a bridge<->ground
-          // boundary shift the tunnel into the ground region so it never floats over the viaduct
-          var gNext = trackAt(rg.start) === 'ground', gPrev = trackAt(rg.start - 1) === 'ground';
-          if (gNext || gPrev) {
-            tunnelPending = true;
-            var tOff = (gNext && gPrev) ? 0 : (gNext ? 44 : -44);
-            tunnelTargetW = rg.start + tOff;
-            tunnelMound.visible = trackAt(tunnelTargetW) === 'ground';
-            tunnelGroup.visible = true;
-          }
+        stopPending = true; haltTargetW = rg.start;
+      } else if (rg.mech === 'tunnel') {
+        if (tunnelPending) break;
+        rg.scheduled = true;
+        // keep the bore + earth hill fully on ground-level track: at a bridge<->ground
+        // boundary shift the tunnel into the ground region so it never floats over the viaduct
+        var gNext = trackAt(rg.start) === 'ground', gPrev = trackAt(rg.start - 1) === 'ground';
+        if (gNext || gPrev) {
+          tunnelPending = true;
+          var tOff = (gNext && gPrev) ? 0 : (gNext ? 44 : -44);
+          tunnelTargetW = rg.start + tOff;
+          tunnelMound.visible = trackAt(tunnelTargetW) === 'ground';
+          tunnelGroup.visible = true;
         }
+      } else {
+        rg.scheduled = true;
       }
+      break;
     }
 
     // curves are fixed world features: retire each slot once fully behind the train
@@ -6942,7 +6976,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           '  cScn = instanceMatrix * cScn;',
           '#endif',
           'cScn = modelMatrix * cScn;',
-          'vCapKeep = 1.0 - (1.0 - smoothstep(1.25, 2.0, abs(cScn.z))) * (1.0 - smoothstep(uPlowX - 2.5, uPlowX + 1.5, cScn.x)) * smoothstep(38.0, 44.0, abs(cScn.x - uTunX));'
+          'vCapKeep = 1.0 - (1.0 - smoothstep(2.75, 3.35, abs(cScn.z))) * (1.0 - smoothstep(uPlowX - 2.0, uPlowX + 2.0, cScn.x)) * smoothstep(38.0, 44.0, abs(cScn.x - uTunX));'
         ].join('\n'));
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying float vCapKeep;')
