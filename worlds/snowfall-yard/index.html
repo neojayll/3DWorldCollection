@@ -514,6 +514,7 @@
             <li><span class="help-k">烟囱</span><span class="help-v">飘出一缕暖暖的炊烟</span></li>
             <li><span class="help-k">石头</span><span class="help-v">踢它一脚，石头蹦跳着滚开，留下雪痕</span></li>
             <li><span class="help-k">雪人</span><span class="help-v">堆好之后点一点，它会晃着抖落浮雪</span></li>
+            <li><span class="help-k">小兔子</span><span class="help-v">随机蹦进院子；轻点会受惊蹦开，扔雪球打中会晕一会儿再自己翻起来</span></li>
             <li><span class="help-k">雪地</span><span class="help-v">轻点只留下一点浅印；打开「扔雪球」后点雪地才会扔出雪球砸出雪坑</span></li>
             <li><span class="help-k">天空</span><span class="help-v">点上方没有雪面的天空，划过一颗流星</span></li>
           </ul>
@@ -3349,6 +3350,362 @@ function updateGust(dt) {
   }
 }
 
+// ===== 随机小兔子：随机蹦进院子，可被雪球打晕、醒来继续跳，受阵风与狐狸影响 =====
+function buildRabbit() {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  // 暖灰褐毛色，在白雪上更容易看清
+  const fur = 0xb59d8c, furDark = 0x8d7566, belly = 0xf2e9df, pink = 0xe0b0b4, dark = 0x2a2230;
+  const parts = [
+    part(new THREE.IcosahedronGeometry(1, 1), fur, 0, 0.17, -0.02, 0, 0, 0, 0.145, 0.135, 0.19),
+    part(new THREE.IcosahedronGeometry(1, 1), fur, 0, 0.155, -0.125, 0, 0, 0, 0.135, 0.125, 0.13),
+    part(new THREE.IcosahedronGeometry(1, 1), belly, 0, 0.115, 0.035, 0, 0, 0, 0.118, 0.095, 0.145),
+    part(new THREE.IcosahedronGeometry(1, 1), fur, 0, 0.235, 0.155, 0, 0, 0, 0.104, 0.1, 0.11),
+    part(new THREE.IcosahedronGeometry(1, 1), belly, 0, 0.212, 0.225, 0, 0, 0, 0.058, 0.048, 0.06),
+    box(0.04, 0.045, 0.04, dark, -0.052, 0.268, 0.222),
+    box(0.04, 0.045, 0.04, dark, 0.052, 0.268, 0.222),
+    box(0.028, 0.024, 0.024, pink, 0, 0.222, 0.272),
+    part(new THREE.IcosahedronGeometry(1, 0), 0xfbf7f2, 0, 0.185, -0.24, 0, 0, 0, 0.058, 0.058, 0.06),
+    box(0.075, 0.05, 0.145, furDark, -0.085, 0.04, 0.055),
+    box(0.075, 0.05, 0.145, furDark, 0.085, 0.04, 0.055),
+    box(0.072, 0.105, 0.085, fur, -0.09, 0.105, -0.1),
+    box(0.072, 0.105, 0.085, fur, 0.09, 0.105, -0.1),
+  ];
+  const mesh = new THREE.Mesh(mergeParts(parts), roofMat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  body.add(mesh);
+  function ear(side) {
+    const g = new THREE.Group();
+    g.position.set(side * 0.055, 0.31, 0.13);
+    const em = new THREE.Mesh(mergeParts([
+      box(0.055, 0.22, 0.034, fur, 0, 0.105, 0),
+      box(0.034, 0.17, 0.038, pink, 0, 0.1, 0.006),
+    ]), roofMat);
+    em.castShadow = true;
+    g.add(em);
+    body.add(g);
+    return g;
+  }
+  const earL = ear(-1), earR = ear(1);
+  root.scale.setScalar(1.32);
+  root.visible = false;
+  scene.add(root);
+  return { root, body, earL, earR };
+}
+
+const rabbit = {
+  model: buildRabbit(), active: false, state: 'hidden', t: 0, x: 0, z: 0, ground: 0, airY: 0,
+  heading: 0, homeX: 0, homeZ: 0, fromX: 0, fromZ: 0, toX: 0, toZ: 0,
+  hopT: 0, hopDur: 0.55, hopH: 0.25, phase: 'ground', pauseT: 0.3,
+  stunT: 0, stunHit: 0, wakeT: 0, roll: 1, alert: 0, earPerk: 0, hops: 0, spawnT: 0,
+  gustBiasX: 0, gustBiasZ: 0, lastHopFlee: false,
+};
+rabbit.model.earL.rotation.set(-0.15, 0, 0.14);
+rabbit.model.earR.rotation.set(-0.15, 0, -0.14);
+rabbit.spawnT = rr(6, 14);
+
+function rabbitOkView(x, z) {
+  const T = THREE;
+  camera.updateMatrixWorld();
+  cabin.updateMatrixWorld(true);
+  const v = new T.Vector3();
+  const rect = (pts) => {
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (const p of pts) {
+      v.set(p[0], p[1], p[2]);
+      cabin.localToWorld(v);
+      v.project(camera);
+      x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
+      y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+    }
+    return { x0, x1, y0, y1 };
+  };
+  const D = 3.4, W = 4.2;
+  const winF = rect([[0.28, 1.12, D / 2 + 0.06], [1.52, 1.12, D / 2 + 0.06], [0.28, 2.18, D / 2 + 0.06], [1.52, 2.18, D / 2 + 0.06]]);
+  const door = rect([[-1.5, 0.3, D / 2 + 0.06], [-0.2, 0.3, D / 2 + 0.06], [-1.5, 2.3, D / 2 + 0.06], [-0.2, 2.3, D / 2 + 0.06]]);
+  const winS = rect([[W / 2 + 0.06, 1.12, -0.6], [W / 2 + 0.06, 1.12, 0.8], [W / 2 + 0.06, 2.18, -0.6], [W / 2 + 0.06, 2.18, 0.8]]);
+  const gy = field.heightAt(x, z);
+  let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+  for (const [ox, oz, h] of [[-0.34, -0.34, 0.04], [0.34, -0.34, 0.04], [-0.34, 0.34, 0.04], [0.34, 0.34, 0.04], [-0.34, -0.34, 0.68], [0.34, -0.34, 0.68], [-0.34, 0.34, 0.68], [0.34, 0.34, 0.68]]) {
+    v.set(x + ox, gy + h, z + oz).project(camera);
+    x0 = Math.min(x0, v.x); x1 = Math.max(x1, v.x);
+    y0 = Math.min(y0, v.y); y1 = Math.max(y1, v.y);
+  }
+  const box = { x0, x1, y0, y1 };
+  const overlap = (a) => !(box.x1 + 0.02 < a.x0 || a.x1 + 0.02 < box.x0 || box.y1 + 0.02 < a.y0 || a.y1 + 0.02 < box.y0);
+  return !overlap(winF) && !overlap(door) && !overlap(winS);
+}
+
+function rabbitSiteOk(x, z, margin) {
+  if (!field.inside(x, z)) return false;
+  if (Math.abs(x) > 6.2 || Math.abs(z) > 6.2) return false;
+  if (!clearOf(x, z, margin === undefined ? 0.55 : margin)) return false;
+  if (Math.hypot(x - fire.site.x, z - fire.site.z) < 2.05) return false;
+  for (const st of stones) if (Math.hypot(x - st.x, z - st.z) < st.r + 0.62) return false;
+  if (fox.active && Math.hypot(x - fox.x, z - fox.z) < 1.7) return false;
+  if (!rabbitOkView(x, z)) return false;
+  return true;
+}
+
+function spawnRabbit() {
+  for (let k = 0; k < 80; k++) {
+    const x = rr(-5.2, 5.2), z = rr(-4.0, 5.4);
+    if (!frontOfCamera(x, z, 0.3, 5.0, 14)) continue;
+    if (!rabbitSiteOk(x, z, 0.62)) continue;
+    const m = rabbit.model;
+    rabbit.active = true;
+    rabbit.state = 'hop';
+    rabbit.x = x; rabbit.z = z; rabbit.homeX = x; rabbit.homeZ = z;
+    rabbit.ground = field.heightAt(x, z); rabbit.airY = 0;
+    rabbit.heading = rr(0, TAU);
+    rabbit.t = 0; rabbit.hopT = 0; rabbit.hopH = 0.25; rabbit.hopDur = 0.55;
+    rabbit.phase = 'ground'; rabbit.pauseT = rr(0.25, 0.5);
+    rabbit.stunT = 0; rabbit.stunHit = 0; rabbit.wakeT = 0; rabbit.roll = 1; rabbit.alert = 0;
+    rabbit.earPerk = 0; rabbit.hops = 0; rabbit.gustBiasX = 0; rabbit.gustBiasZ = 0; rabbit.lastHopFlee = false;
+    m.root.visible = true;
+    m.root.position.set(x, rabbit.ground, z);
+    m.root.rotation.set(0, rabbit.heading, 0);
+    m.body.position.set(0, 0, 0);
+    m.body.rotation.set(0, 0, 0);
+    m.body.scale.set(1, 1, 1);
+    spray(x, rabbit.ground + 0.04, z, 8, 0, 0.35, 0, 0.8, 0.04, 0.7, 0, 0);
+    return true;
+  }
+  return false;
+}
+
+function resetRabbit(schedule) {
+  const m = rabbit.model;
+  rabbit.active = false;
+  rabbit.state = 'hidden';
+  rabbit.t = 0; rabbit.airY = 0; rabbit.stunT = 0; rabbit.stunHit = 0; rabbit.wakeT = 0;
+  rabbit.alert = 0; rabbit.earPerk = 0; rabbit.phase = 'ground'; rabbit.hops = 0;
+  rabbit.gustBiasX = 0; rabbit.gustBiasZ = 0;
+  m.root.visible = false;
+  m.root.position.set(0, -10, 0);
+  m.body.position.set(0, 0, 0);
+  m.body.rotation.set(0, 0, 0);
+  m.body.scale.set(1, 1, 1);
+  m.earL.rotation.set(-0.15, 0, 0.14);
+  m.earR.rotation.set(-0.15, 0, -0.14);
+  rabbit.spawnT = schedule ? rr(6, 14) : 0;
+}
+
+function rabbitStartHop() {
+  const gs = gust.active ? gust.strength : 0;
+  let fleeingFox = false;
+  let baseAng = rabbit.heading + rr(-0.9, 0.9);
+  if (fox.active) {
+    const dx = rabbit.x - fox.x, dz = rabbit.z - fox.z, d = Math.hypot(dx, dz) || 1;
+    if (d < 4.8) {
+      rabbit.alert = 1;
+      fleeingFox = true;
+      baseAng = Math.atan2(dx / d, dz / d) + rr(-0.32, 0.32);
+    } else {
+      rabbit.alert = 0;
+    }
+  }
+  const hopLen = fleeingFox ? rr(0.68, 0.92) : rr(0.36, 0.64);
+  let tx = rabbit.x, tz = rabbit.z;
+  let found = false;
+  for (let k = 0; k < 24; k++) {
+    // 逃跑时先试正对远离狐狸的方向，被围栏/边界挡住就向两侧绕
+    const spread = k < 10 ? rr(-0.35, 0.35) : (k % 2 ? 1 : -1) * rr(0.7, 1.9);
+    const ang = fleeingFox ? baseAng + spread : (k === 0 ? baseAng : rr(0, TAU));
+    const len = fleeingFox && k >= 10 ? hopLen * 0.75 : hopLen;
+    const nx = rabbit.x + Math.sin(ang) * len;
+    const nz = rabbit.z + Math.cos(ang) * len;
+    const maxR = fleeingFox ? 6.0 : 2.35;
+    if (Math.hypot(nx - rabbit.homeX, nz - rabbit.homeZ) > maxR) continue;
+    if (!rabbitSiteOk(nx, nz, 0.42)) continue;
+    if (!rabbitSiteOk((rabbit.x + nx) / 2, (rabbit.z + nz) / 2, 0.34)) continue;
+    tx = nx; tz = nz;
+    found = true;
+    break;
+  }
+  if (!found) {
+    // 退路都被挡住时，至少往小范围里换个方向蹦一下
+    for (let k = 0; k < 16; k++) {
+      const ang = rr(0, TAU), len = rr(0.3, 0.55);
+      const nx = rabbit.x + Math.sin(ang) * len, nz = rabbit.z + Math.cos(ang) * len;
+      if (Math.hypot(nx - rabbit.homeX, nz - rabbit.homeZ) > 2.35) continue;
+      if (!rabbitSiteOk(nx, nz, 0.38)) continue;
+      tx = nx; tz = nz;
+      break;
+    }
+  }
+  rabbit.fromX = rabbit.x; rabbit.fromZ = rabbit.z;
+  rabbit.toX = tx; rabbit.toZ = tz;
+  rabbit.phase = 'air';
+  rabbit.hopT = 0;
+  rabbit.hopDur = (fleeingFox ? rr(0.34, 0.42) : rr(0.46, 0.6)) * (1 - 0.26 * gs);
+  rabbit.hopH = fleeingFox ? rr(0.24, 0.3) : rr(0.2, 0.29);
+  rabbit.lastHopFlee = fleeingFox;
+  if (Math.hypot(tx - rabbit.x, tz - rabbit.z) > 0.01) rabbit.heading = Math.atan2(tx - rabbit.x, tz - rabbit.z);
+}
+
+function stunRabbit() {
+  rabbit.state = 'stun';
+  rabbit.t = 0;
+  rabbit.stunT = rr(3.4, 4.4);
+  rabbit.stunHit = 0;
+  rabbit.alert = 0;
+  rabbit.airY = 0;
+  rabbit.roll = rand() < 0.5 ? -1 : 1;
+  rabbit.earPerk = 0;
+}
+
+function pokeRabbit() {
+  if (paused) setPaused(false);
+  manualGrace();
+  rabbit.earPerk = 1;
+  if (rabbit.state === 'stun') {
+    rabbit.stunHit = 1;
+    setStatus('兔子晕乎乎地动了动耳朵，还没醒过来。', 2.4);
+    return false;
+  }
+  if (rabbit.state === 'wake') {
+    rabbit.stunHit = 1;
+    setStatus('兔子正翻起身来，抖了抖雪。', 2.2);
+    return true;
+  }
+  // 非投掷模式点兔子：竖耳受惊，往后小跳半步，不扔雪球
+  const dx = rabbit.x - camera.position.x, dz = rabbit.z - camera.position.z, d = Math.hypot(dx, dz) || 1;
+  const tx = rabbit.x + (dx / d) * 0.55, tz = rabbit.z + (dz / d) * 0.55;
+  rabbit.alert = Math.max(rabbit.alert, 0.45);
+  if (rabbit.state === 'hop' && rabbit.phase === 'ground' && rabbitSiteOk(tx, tz, 0.38)) {
+    rabbit.fromX = rabbit.x; rabbit.fromZ = rabbit.z;
+    rabbit.toX = tx; rabbit.toZ = tz;
+    rabbit.phase = 'air'; rabbit.hopT = 0; rabbit.hopDur = 0.4; rabbit.hopH = 0.24;
+    rabbit.heading = Math.atan2(tx - rabbit.x, tz - rabbit.z);
+  }
+  setStatus('小兔子竖起耳朵，往后蹦了半步。', 2.6);
+  return true;
+}
+
+function updateRabbit(dt, time) {
+  const m = rabbit.model;
+  if (!rabbit.active) {
+    if (COVER) return;
+    rabbit.spawnT -= dt;
+    if (rabbit.spawnT <= 0) {
+      if (!spawnRabbit()) rabbit.spawnT = rr(1.5, 3.5);
+    }
+    return;
+  }
+  rabbit.t += dt;
+  rabbit.earPerk = Math.max(0, rabbit.earPerk - dt * 1.5);
+  rabbit.stunHit = Math.max(0, rabbit.stunHit - dt * 3.2);
+
+  if (rabbit.state === 'stun') {
+    rabbit.stunT -= dt;
+    rabbit.airY = 0; rabbit.gustBiasX = 0; rabbit.gustBiasZ = 0;
+    const k = smoothstep(0, 0.22, rabbit.t);
+    m.root.position.set(rabbit.x, rabbit.ground, rabbit.z);
+    m.root.rotation.y = rabbit.heading;
+    m.body.position.y = -0.02 * k;
+    m.body.rotation.x = 0;
+    m.body.rotation.z = rabbit.roll * 1.42 * k + Math.sin(rabbit.t * 38) * 0.07 * rabbit.stunHit;
+    m.body.scale.set(1, 1, 1);
+    m.earL.rotation.set(-0.15 + 0.55 * k, 0, 0.14 + 0.35 * k);
+    m.earR.rotation.set(-0.15 + 0.55 * k, 0, -0.14 - 0.35 * k);
+    if (rabbit.stunT <= 0) { rabbit.state = 'wake'; rabbit.wakeT = 0; rabbit.earPerk = 1; }
+    return;
+  }
+
+  if (rabbit.state === 'wake') {
+    rabbit.wakeT += dt;
+    rabbit.airY = 0; rabbit.gustBiasX = 0; rabbit.gustBiasZ = 0;
+    const u = clamp(rabbit.wakeT / 0.9, 0, 1);
+    const up = smoothstep(0, 0.62, u);
+    const shake = Math.sin(rabbit.wakeT * 32) * 0.16 * smoothstep(0.35, 0.6, u) * (1 - smoothstep(0.75, 1, u));
+    m.root.position.set(rabbit.x, rabbit.ground + Math.sin(Math.PI * Math.min(1, u * 1.3)) * 0.12, rabbit.z);
+    m.root.rotation.y = rabbit.heading + shake;
+    m.body.position.y = 0;
+    m.body.rotation.x = -0.06 * Math.sin(Math.PI * u);
+    m.body.rotation.z = rabbit.roll * 1.42 * (1 - up);
+    m.body.scale.set(1, 1, 1);
+    m.earL.rotation.set(-0.15 + 0.55 * (1 - up) - 0.25 * Math.sin(Math.PI * u), 0, 0.14 + 0.2 * (1 - up));
+    m.earR.rotation.set(-0.15 + 0.55 * (1 - up) - 0.25 * Math.sin(Math.PI * u), 0, -0.14 - 0.2 * (1 - up));
+    if (u > 0.35 && rand() < dt * 35) {
+      spray(rabbit.x + rr(-0.18, 0.18), rabbit.ground + 0.26 + rr(-0.05, 0.12), rabbit.z + rr(-0.18, 0.18), 2, rr(-0.4, 0.4), rr(0.3, 0.9), rr(-0.4, 0.4), 1.1, 0.035, 0.6, 0, 0);
+    }
+    if (u >= 1) {
+      rabbit.state = 'hop'; rabbit.phase = 'ground'; rabbit.pauseT = 0.08;
+      m.root.position.set(rabbit.x, rabbit.ground, rabbit.z);
+      m.root.rotation.y = rabbit.heading;
+      m.body.rotation.set(0, 0, 0);
+      spray(rabbit.x, rabbit.ground + 0.2, rabbit.z, 12, 0, 0.6, 0, 1.3, 0.04, 0.75, 0, 0);
+      setStatus('兔子抖了抖身上的雪，翻起来继续蹦跳。', 3.0);
+    }
+    return;
+  }
+
+  // 平时：蹦跳；空中正飞着雪球时，兔子会愣在原地看，不再起跳（更容易被砸中）
+  const gs = gust.active ? gust.strength : 0;
+  const ballAir = thrown.length > 0;
+  const foxD = fox.active ? Math.hypot(rabbit.x - fox.x, rabbit.z - fox.z) : 99;
+  if (foxD < 3.4) rabbit.alert = 1;
+  else if (foxD > 5.0) rabbit.alert = 0;
+  if (foxD < 3.0) rabbit.pauseT = Math.min(rabbit.pauseT, 0.02);
+
+  if (rabbit.phase === 'ground') {
+    rabbit.airY = 0; rabbit.gustBiasX = 0; rabbit.gustBiasZ = 0;
+    if (!ballAir) rabbit.pauseT -= dt * (rabbit.alert > 0 ? 2.2 + gs * 1.2 : 1 + gs * 0.8);
+    const squash = clamp(1 - rabbit.pauseT * 1.6, 0, 1) * 0.06;
+    m.root.position.set(rabbit.x, rabbit.ground, rabbit.z);
+    m.root.rotation.y = rabbit.heading;
+    m.body.position.y = -0.015 - squash * 0.3;
+    m.body.rotation.x = 0;
+    m.body.rotation.z = 0;
+    m.body.scale.set(1 + squash * 0.5, 1 - squash, 1 + squash * 0.5);
+    const earBack = ballAir || rabbit.alert > 0 || rabbit.earPerk > 0.3 ? -0.04 : -0.15;
+    m.earL.rotation.set(earBack, 0, 0.14);
+    m.earR.rotation.set(earBack, 0, -0.14);
+    if (rabbit.pauseT <= 0 && !ballAir) rabbitStartHop();
+    return;
+  }
+
+  // 腾空阶段
+  rabbit.hopT += dt / rabbit.hopDur * (rabbit.alert > 0 ? 1.18 : 1);
+  const u = clamp(rabbit.hopT, 0, 1);
+  const arc = Math.sin(Math.PI * u);
+  let nx = lerp(rabbit.fromX, rabbit.toX, u);
+  let nz = lerp(rabbit.fromZ, rabbit.toZ, u);
+  const bias = 0.22 * gs * arc;
+  nx += gust.dx * bias; nz += gust.dz * bias;
+  rabbit.gustBiasX = gust.dx * bias; rabbit.gustBiasZ = gust.dz * bias;
+  rabbit.x = nx; rabbit.z = nz;
+  rabbit.ground = field.heightAt(nx, nz);
+  rabbit.airY = arc * rabbit.hopH;
+  m.root.position.set(rabbit.x, rabbit.ground, rabbit.z);
+  m.root.rotation.y = rabbit.heading;
+  m.body.position.y = rabbit.airY;
+  m.body.rotation.x = -0.22 * Math.cos(Math.PI * u);
+  m.body.rotation.z = 0;
+  m.body.scale.set(1, 1 + 0.06 * arc, 1 + 0.06 * arc);
+  const earRot = -0.15 - 0.52 * arc + 0.28 * rabbit.earPerk;
+  m.earL.rotation.set(earRot, 0, 0.14 + 0.05 * arc);
+  m.earR.rotation.set(earRot, 0, -0.14 - 0.05 * arc);
+  if (gs > 0.12 && rand() < dt * 24 * gs) {
+    spawnParticle(rabbit.x, rabbit.ground + rabbit.airY + 0.16, rabbit.z, gust.dx * rr(1.5, 3.0) * gs, rr(-0.1, 0.3), gust.dz * rr(1.5, 3.0) * gs, rr(0.03, 0.05), rr(0.4, 0.7), 2, 0);
+  }
+  if (u >= 1) {
+    rabbit.x = rabbit.toX; rabbit.z = rabbit.toZ;
+    rabbit.ground = field.heightAt(rabbit.x, rabbit.z);
+    rabbit.airY = 0; rabbit.hopT = 0; rabbit.phase = 'ground';
+    rabbit.hops++;
+    rabbit.pauseT = ballAir ? rr(0.35, 0.55) : (rabbit.alert > 0 ? rr(0.05, 0.1) : rr(0.14, 0.24) / (1 + gs * 0.8));
+    spray(rabbit.x, rabbit.ground + 0.03, rabbit.z, 4, 0, 0.35, 0, 0.8, 0.03, 0.5, 0, 0);
+    if (field.inside(rabbit.x, rabbit.z)) {
+      const d = Math.min(field.snowAt(rabbit.x, rabbit.z) * 0.25, 0.018);
+      if (d > 0.004) field.press(rabbit.x, rabbit.z, 0.045, 0.04, rabbit.heading, d, 0.4);
+    }
+  }
+}
+
 // ===== 枯枝坠落 =====
 const branch = { active: false, group: null, t: 0, state: 'fall', x: 0, y: 0, z: 0, vy: 0, rotX: 0, rotZ: 0, spinX: 0, spinZ: 0, tree: null };
 function startBranch(opts) {
@@ -3601,6 +3958,12 @@ function probeObjects(x, y, z) {
     // 狐狸在走动，命中盒放宽一些，保证朝它扔的雪球能打中
     if (dx * dx + dz * dz < 0.9 * 0.9 && dy > -0.42 && dy < 0.55) return { kind: 'fox', x, y, z };
   }
+  // 小兔子（跳着/晕着时都能被雪球打中；它一直在蹦，命中盒放宽一点）
+  if (rabbit.active) {
+    const cy = rabbit.ground + 0.22 + (rabbit.state === 'stun' ? -0.1 : rabbit.airY * 1.32);
+    const dx = x - rabbit.x, dz = z - rabbit.z, dy = y - cy;
+    if (dx * dx + dz * dz < 0.85 * 0.85 && dy > -0.42 && dy < 0.62) return { kind: 'rabbit', x, y, z };
+  }
   // 木屋（局部坐标）
   {
     const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
@@ -3746,6 +4109,25 @@ function impactBall(b, hit) {
       spray(b.x, surf + 0.02, b.z, 42, b.vx * 0.2, 1.6, b.vz * 0.2, 2.0, 0.04, 0.75, 0, 1.2e-5);
       spray(b.x, surf + 0.04, b.z, 8, 0, 0.6, 0, 0.7, 0.11, 1.1, 3, 0);
       if (!b.wild) setStatus('雪球在雪地上砸出一个小坑，雪沫溅开。', 3.5);
+    }
+    return;
+  }
+
+  if (kind === 'rabbit') {
+    const cy = rabbit.ground + (rabbit.state === 'stun' ? 0.12 : 0.22 + rabbit.airY * 1.32);
+    spray(b.x, b.y, b.z, 22, -b.vx * 0.1, 0.9, -b.vz * 0.1, 1.5, 0.045, 0.8, 0, 0);
+    spray(rabbit.x, cy, rabbit.z, 14, 0, 0.8, 0, 1.4, 0.05, 0.9, 1, 5e-5);
+    spray(rabbit.x, cy, rabbit.z, 8, 0, 0.5, 0, 1.0, 0.12, 1.0, 3, 0);
+    if (rabbit.state === 'stun') {
+      // 已经晕着：再次被砸中只抖一下，不重置/叠加眩晕时间
+      rabbit.stunHit = 1;
+      if (!b.wild) setStatus('兔子已经晕在雪地里，雪球又砸中了它一下。', 2.6);
+    } else if (rabbit.state === 'wake') {
+      stunRabbit();
+      if (!b.wild) setStatus('兔子刚要翻起身，又被雪球砸晕了。', 3.6);
+    } else {
+      stunRabbit();
+      if (!b.wild) setStatus('雪球正中兔子！它被砸晕了，四脚朝天躺在雪地里。', 4.0);
     }
     return;
   }
@@ -5147,6 +5529,12 @@ function hitScene(clientX, clientY) {
   if (sled) {
     consider('sled', rayCylinder(o, d, sled.x, sled.z, 0.58, sled.y - 0.06, sled.y + 0.6));
   }
+  // 小兔子（非投掷模式点一下只做轻反应）
+  if (rabbit.active) {
+    const ry0 = rabbit.ground - 0.05;
+    const ry1 = rabbit.ground + (rabbit.state === 'stun' ? 0.5 : 0.82 + rabbit.airY * 1.32);
+    consider('rabbit', rayCylinder(o, d, rabbit.x, rabbit.z, 0.62, ry0, ry1));
+  }
   // 松树
   for (const t of pines) {
     const y0 = t.group.position.y;
@@ -5177,6 +5565,7 @@ function activateHit(hit) {
     case 'snowman': wobbleSnowman(); return true;
     case 'stone': kickStone(hit.stone); return true;
     case 'sled': pokeSled(); return true;
+    case 'rabbit': pokeRabbit(); return true;
   }
   return false;
 }
@@ -5539,6 +5928,7 @@ function clearActiveEvents() {
   resetLamp();
   resetWindows();
   resetSnowShed();
+  resetRabbit(true);
   removeDecals();
   resetSled();
   resetIcicles();
@@ -5629,6 +6019,7 @@ function step(dt) {
   updateGust(dt);
   updateSnowShed(dt);
   updateWindows(dt);
+  updateRabbit(dt, simTime);
   updateBranch(dt);
   updateThrown(dt);
   updateSnowman(dt);
@@ -5694,7 +6085,7 @@ buildSledPath();
 resetSled();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
 }
 
 if (COVER) {
