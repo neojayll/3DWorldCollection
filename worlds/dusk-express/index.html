@@ -454,10 +454,10 @@
   @keyframes flashAnim { 0% { opacity: 0.85; } 100% { opacity: 0; } }
 
   body.shooting .hud, body.shooting .hint, body.shooting .modes, body.shooting .env,
-  body.shooting .back, body.shooting .sound, body.shooting #toast { opacity: 0 !important; transition: none !important; }
+  body.shooting .back, body.shooting .sound, body.shooting .scenectl, body.shooting #toast { opacity: 0 !important; transition: none !important; }
 
   .shot .hud, .shot .hint, .shot .modes, .shot .env, .shot .back, .shot .sound,
-  .shot .vignette, .shot .grain, .shot #boot, .shot #toast, .shot #flash { display: none !important; }
+  .shot .scenectl, .shot .vignette, .shot .grain, .shot #boot, .shot #toast, .shot #flash { display: none !important; }
 
   @media (max-width: 640px) {
     .brand { letter-spacing: 0.22em; }
@@ -481,6 +481,77 @@
     .speedlab, #speedLabel { font-size: 9px; }
     #speedLabel { min-width: 30px; }
     #toast { font-size: 11px; padding: 8px 14px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
+  }
+  .scenectl {
+    position: fixed;
+    top: calc(clamp(20px, 4.5vw, 48px) + env(safe-area-inset-top, 0px) + 138px);
+    right: calc(clamp(20px, 4.5vw, 52px) + env(safe-area-inset-right, 0px));
+    z-index: 6;
+    width: 200px;
+    border: 1px solid rgba(255, 196, 150, 0.18);
+    border-radius: 14px;
+    background: rgba(30, 18, 36, 0.58);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    box-shadow: 0 8px 24px rgba(10, 5, 14, 0.28);
+    color: rgba(255, 236, 217, 0.86);
+    font-size: 11px;
+    overflow: hidden;
+  }
+  .sc-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 10px;
+    background: transparent;
+    border: 0;
+    color: rgba(255, 236, 217, 0.9);
+    font-family: inherit;
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    cursor: pointer;
+  }
+  .sc-sub { font-size: 9px; letter-spacing: 0.04em; color: rgba(255, 214, 176, 0.62); }
+  .sc-body { padding: 0 7px 7px; display: flex; flex-direction: column; gap: 4px; }
+  .sc-body.collapsed { display: none; }
+  .sc-row { display: flex; align-items: center; gap: 5px; }
+  .sc-lab { width: 38px; flex: none; font-size: 10px; color: rgba(255, 230, 205, 0.74); letter-spacing: 0.02em; }
+  .sc-sel {
+    flex: 1;
+    min-width: 0;
+    padding: 3px 4px;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 196, 150, 0.22);
+    background: rgba(64, 40, 72, 0.92);
+    color: rgba(255, 240, 224, 0.95);
+    font-family: inherit;
+    font-size: 11px;
+  }
+  .sc-sel:disabled { opacity: 0.56; cursor: not-allowed; }
+  .sc-sel:not(:disabled) { border-color: rgba(255, 196, 120, 0.58); background: rgba(78, 46, 86, 0.95); }
+  .sc-go {
+    flex: none;
+    width: 34px;
+    padding: 3px 0;
+    border-radius: 7px;
+    border: 1px solid rgba(255, 196, 150, 0.24);
+    background: rgba(96, 58, 104, 0.5);
+    color: rgba(255, 238, 220, 0.92);
+    font-family: inherit;
+    font-size: 10px;
+    cursor: pointer;
+  }
+  .sc-go:disabled { background: transparent; border-color: transparent; color: rgba(255, 226, 200, 0.42); cursor: default; }
+  .sc-note { padding: 1px 2px 0; font-size: 9px; color: rgba(255, 220, 190, 0.5); line-height: 1.35; }
+  @media (max-width: 640px) {
+    .scenectl { width: 172px; top: calc(clamp(20px, 4.5vw, 48px) + env(safe-area-inset-top, 0px) + 130px); }
+    .sc-head { font-size: 10px; padding: 6px 8px; }
+    .sc-body { padding: 0 6px 6px; gap: 3px; }
+    .sc-lab { width: 34px; font-size: 9px; }
+    .sc-sel { font-size: 10px; padding: 3px 2px; }
+    .sc-go { width: 30px; font-size: 9px; }
+    .sc-note { font-size: 8px; }
   }
   @media (prefers-reduced-motion: reduce) {
     .hud, .hint, .modes, .env, #boot .inner { animation: none !important; }
@@ -523,6 +594,14 @@
     <div class="rule"></div>
     <div class="tag">一列开往星夜的慢车</div>
   </header>
+
+  <section class="scenectl" id="scenectl" aria-label="沿途场景控制">
+    <button class="sc-head" id="scHead" type="button" aria-expanded="true" aria-controls="scBody">
+      <span>沿途场景</span>
+      <span class="sc-sub" id="scHint">未入画可改</span>
+    </button>
+    <div class="sc-body" id="scBody"></div>
+  </section>
 
   <div class="hint" id="hint"><i></i>拖动环视 · 点击车头鸣笛 · 下方切换天气与昼夜</div>
 
@@ -807,10 +886,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var grassWindTimeU = { value: 0 }, grassWindAmtU = { value: 1 };
   // two alternating world slots: the next boundary's bend is baked in at plan
   // time (~300m out, hidden in fog) while the current one is still being driven
-  var uCurve = { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] };
+  var uCurve = { value: [new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0), new THREE.Vector4(0, 0, 0, 0)] };
   function curveSlot(w, fn) {
     var s = 0;
-    for (var i = 0; i < 2; i++) {
+    for (var i = 0; i < 4; i++) {
       var c = uCurve.value[i];
       if (c.z === 0 || w <= c.x || w >= c.y) continue;
       var t = (w - c.x) / (c.y - c.x);
@@ -828,12 +907,41 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function curveCurv(w) {
     return curveSlot(w, function (c, t) { return c.z * 2 * Math.PI * Math.PI / ((c.y - c.x) * (c.y - c.x)) * Math.cos(2 * t * Math.PI); });
   }
+  // Curves are baked into free slots only once their window enters the near
+  // render horizon (~700 m out, still in fog) and are never overwritten while
+  // that window can still affect the visible track. Four slots cover every
+  // possible combination of neighbouring curve regions inside that span.
+  function syncCurveSlots() {
+    var i, k, rg, cv;
+    for (i = 0; i < 4; i++) {
+      cv = uCurve.value[i];
+      if (cv.z === 0) continue;
+      var needed = false;
+      for (k = 0; k < regions.length; k++) {
+        rg = regions[k];
+        if (rg.mech === 'curve' && rg.curveAmp && Math.abs(rg.start - 80 - cv.x) < 0.01) { needed = true; break; }
+      }
+      if (!needed || cv.y < dist - 80) cv.z = 0;
+    }
+    for (k = 0; k < regions.length; k++) {
+      rg = regions[k];
+      if (rg.mech !== 'curve' || !rg.curveAmp) continue;
+      var a = rg.start - 80, b = rg.start + 80;
+      if (b < dist - 80 || a > dist + 700) continue;
+      var owned = false, freeIdx = -1;
+      for (i = 0; i < 4; i++) {
+        if (uCurve.value[i].z !== 0 && Math.abs(uCurve.value[i].x - a) < 0.01) owned = true;
+        if (uCurve.value[i].z === 0 && freeIdx < 0) freeIdx = i;
+      }
+      if (!owned && freeIdx >= 0) uCurve.value[freeIdx].set(a, b, rg.curveAmp, 0);
+    }
+  }
   var CURVE_GLSL = [
     'uniform float uDist;',
-    'uniform vec4 uCurve[2];',
+    'uniform vec4 uCurve[4];',
     'float curveG(float w) {',
     '  float s = 0.0;',
-    '  for (int i = 0; i < 2; i++) {',
+    '  for (int i = 0; i < 4; i++) {',
     '    vec4 c = uCurve[i];',
     '    if (c.z == 0.0 || w <= c.x || w >= c.y) continue;',
     '    float k = sin((w - c.x) / (c.y - c.x) * 3.14159265);',
@@ -845,7 +953,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var BEND_SLOPE = [
     'float curveSlope(float w) {',
     '  float s = 0.0;',
-    '  for (int i = 0; i < 2; i++) {',
+    '  for (int i = 0; i < 4; i++) {',
     '    vec4 c = uCurve[i];',
     '    if (c.z == 0.0 || w <= c.x || w >= c.y) continue;',
     '    float k = (w - c.x) / (c.y - c.x);',
@@ -2114,12 +2222,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var mech = pickMech(prev.biome, biome);
     regionSeq++;
     var volc = regions.length >= 2 && !prev.volc && rnd() < 0.38;
-    regions.push({ start: start, end: start + REGION_LEN, biome: biome, mech: mech, scheduled: false, volc: volc, volcUsed: false });
-    // bake the bend into its world slot now, while it is still ~300m out in the
-    // fog, so the curve is fully rendered long before the train reaches it
-    if (mech === 'curve') {
-      uCurve.value[regionSeq % 2].set(start - 80, start + 80, (rnd() < 0.5 ? -1 : 1) * rand(14, 20), 0);
-    }
+    var curveAmp = mech === 'curve' ? (rnd() < 0.5 ? -1 : 1) * rand(14, 20) : 0;
+    regions.push({ start: start, end: start + REGION_LEN, biome: biome, mech: mech, scheduled: false, volc: volc, volcUsed: false, curveAmp: curveAmp });
     recentBiomes.push(prev.biome);
     if (recentBiomes.length > 2) recentBiomes.shift();
   }
@@ -6066,6 +6170,99 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   autoBtn.addEventListener('click', function () { setAuto(!autoOn); });
   setWeather(weatherTarget, false);
 
+  /* ---- upcoming scenery control: current/already-rendered regions stay locked ---- */
+  var SC_LOCK_DIST = 730; // tiles reach ~696 m ahead: farther regions have no baked terrain yet
+  var scBody = document.getElementById('scBody'), scHint = document.getElementById('scHint');
+  var scHead = document.getElementById('scHead');
+  var scRows = [];
+  function makeSceneRow(k) {
+    var rowEl = document.createElement('div'); rowEl.className = 'sc-row';
+    var lab = document.createElement('span'); lab.className = 'sc-lab';
+    lab.textContent = k === 0 ? '当前' : ('+' + k + ' 段');
+    var sel = document.createElement('select'); sel.className = 'sc-sel';
+    sel.setAttribute('aria-label', k === 0 ? '当前场景（锁定）' : ('接下来第 ' + k + ' 段地形'));
+    for (var bi = 0; bi < BIOME_KEYS.length; bi++) {
+      var op = document.createElement('option');
+      op.value = BIOME_KEYS[bi]; op.textContent = BIOMES[BIOME_KEYS[bi]].name;
+      sel.appendChild(op);
+    }
+    var go = document.createElement('button'); go.type = 'button'; go.className = 'sc-go';
+    go.textContent = k === 0 ? '锁定' : '直达';
+    go.disabled = k === 0;
+    var rec = { el: rowEl, lab: lab, sel: sel, go: go, k: k, rg: null };
+    sel.addEventListener('change', function (e) {
+      var r = rec.rg, v = sel.value;
+      var editable = r && r.start > dist && r.start - dist > SC_LOCK_DIST;
+      if (!editable || !BIOMES[v]) { if (r) sel.value = r.biome; return; }
+      r.biome = v;
+      toast('后续场景已改 · ' + BIOMES[v].name);
+      updateScenePanel(1);
+    });
+    go.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (rec.k === 0 || !rec.rg) return;
+      jumpToRegion(rec.rg);
+      updateScenePanel(1);
+    });
+    rowEl.appendChild(lab); rowEl.appendChild(sel); rowEl.appendChild(go);
+    return rec;
+  }
+  (function () {
+    for (var k = 0; k <= 5; k++) {
+      var rec = makeSceneRow(k);
+      scBody.appendChild(rec.el);
+      scRows.push(rec);
+    }
+    var note = document.createElement('div');
+    note.className = 'sc-note';
+    note.textContent = '灰显下拉为已入画生成或已驶入（锁定）；「直达」可立即开往该段。';
+    scBody.appendChild(note);
+    scHead.addEventListener('click', function () {
+      var col = scBody.classList.toggle('collapsed');
+      scHead.setAttribute('aria-expanded', col ? 'false' : 'true');
+    });
+  })();
+  function jumpToRegion(rg) {
+    if (!rg || rg.start <= dist + 1) return;
+    dist = rg.start + 6;
+    stopPending = false; stopState = 'cruise'; stopTimer = 0; speedF = 1; doorT = 0;
+    tunnelPending = false; tunnelGroup.visible = false; tunnelMound.visible = false;
+    while (crossIdx + 1 < regions.length && dist >= regions[crossIdx + 1].start) crossIdx++;
+    currentBiome = regions[crossIdx].biome;
+    setRidgeBiome(currentBiome);
+    waveAmt = BIOMES[currentBiome].wave;
+    gustAmt = BIOMES[currentBiome].gust;
+    flyBiomeF = BIOMES[currentBiome].fly;
+    for (var ri = 0; ri < regions.length; ri++) if (regions[ri].start <= dist + 40) regions[ri].scheduled = true;
+    for (var ci = 0; ci < 4; ci++) if (uCurve.value[ci].y < dist - 80) uCurve.value[ci].z = 0;
+    syncCurveSlots();
+    snapNext = true;
+    toast('直达 · ' + BIOMES[currentBiome].name);
+  }
+  var scUiAcc = 1;
+  function updateScenePanel(dt) {
+    scUiAcc += dt;
+    if (scUiAcc < 0.2) return;
+    scUiAcc = 0;
+    var canCount = 0;
+    for (var i = 0; i < scRows.length; i++) {
+      var rec = scRows[i], rg = regions[crossIdx + i];
+      rec.rg = rg || null;
+      if (!rg) { rec.el.style.display = 'none'; continue; }
+      rec.el.style.display = '';
+      var editable = i > 0 && rg.start > dist && rg.start - dist > SC_LOCK_DIST;
+      if (editable) canCount++;
+      if (rec.sel.disabled === editable) rec.sel.disabled = !editable;
+      if (document.activeElement !== rec.sel && rec.sel.value !== rg.biome) rec.sel.value = rg.biome;
+      var meters = Math.max(0, Math.round(rg.start - dist));
+      rec.el.title = i === 0 ? ('当前：' + BIOMES[rg.biome].name + '（已驶入，锁定）')
+        : ('距此段边界约 ' + meters + ' m · ' + (editable ? '尚未生成，可改地形或点直达' : '地形已入画生成，锁定（可点直达）'));
+      if (i === 0) rec.sel.title = '当前场景已驶入，锁定不可修改';
+      else rec.sel.title = editable ? '尚未生成的后续场景，可手动指定地形' : '地形已生成或已入画，锁定不可修改';
+    }
+    scHint.textContent = canCount ? ('可改 ' + canCount + ' 段') : '前方均已入画';
+  }
+
   // quality menu: resolution and shadows switch live, the choice is remembered
   var qualityBtn = document.getElementById('qualityBtn');
   var qualityLabel = document.getElementById('qualityLabel');
@@ -6448,7 +6645,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     dist += SPEED * speedMul * speedF * dt;
 
     // extend the region plan and detect boundary crossings
-    while (regions[regions.length - 1].end < dist + TRACK_HALF + 320) planRegion(regions[regions.length - 1].end);
+    while (regions[regions.length - 1].end < dist + TRACK_HALF + 640) planRegion(regions[regions.length - 1].end);
     while (crossIdx + 1 < regions.length && dist >= regions[crossIdx + 1].start) {
       crossIdx++;
       var entered = regions[crossIdx];
@@ -6459,7 +6656,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       flyBiomeF = BIOMES[currentBiome].fly;
       toast('驶入 · ' + BIOMES[currentBiome].name);
     }
-    if (regions.length > 6) { var dropped = regions.length - 6; regions.splice(0, dropped); crossIdx = Math.max(0, crossIdx - dropped); }
+    if (regions.length > 8) { var dropped = regions.length - 8; regions.splice(0, dropped); crossIdx = Math.max(0, crossIdx - dropped); }
     // arm only the nearest unscheduled boundary in range; never let a farther
     // boundary overwrite the active stop / tunnel target (prevents the train from
     // braking for a far platform or jumping a tunnel centreline ahead of itself)
@@ -6491,11 +6688,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       break;
     }
 
-    // curves are fixed world features: retire each slot once fully behind the train
-    for (var cs = 0; cs < 2; cs++) {
-      var cv = uCurve.value[cs];
-      if (cv.z !== 0 && dist > cv.y + 60) cv.z = 0;
-    }
+    syncCurveSlots();
     uDist.value = dist;
     // rigid vehicles ride the centreline: chord offset + tangent yaw keep
     // every wheel on the (shader-bent) rails; a light roll banks the whole train
@@ -6597,6 +6790,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     signalGroup.position.x = scroll.signal;
 
     maskTrackStructures();
+    updateScenePanel(dt);
 
     haltGroup.position.x = stopPending || stopState !== 'cruise' ? haltTargetW - dist : -1000;
     tunnelGroup.position.x = tunnelX;
