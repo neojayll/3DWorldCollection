@@ -506,10 +506,10 @@
         <section class="help-sec">
           <h3>点一点场景</h3>
           <ul class="help-list">
-            <li><span class="help-k">屋顶</span><span class="help-v">整片积雪从屋面滑落，在檐下堆成雪堆，还会震落屋檐冰凌</span></li>
+            <li><span class="help-k">屋顶</span><span class="help-v">整片积雪从屋面滑落，在檐下堆成雪堆，还会震落屋檐冰凌；砸松的残雪会陆续掉落，阵风会吹得更快</span></li>
             <li><span class="help-k">松树</span><span class="help-v">摇落枝头积雪，惊飞山雀，还会带下一根枯枝</span></li>
             <li><span class="help-k">火塘</span><span class="help-v">点起篝火，火边的雪慢慢化成水痕</span></li>
-            <li><span class="help-k">木屋 · 路灯</span><span class="help-v">熄灭或点亮窗灯与路灯</span></li>
+            <li><span class="help-k">木屋 · 路灯</span><span class="help-v">熄灭或点亮窗灯与路灯；用雪球砸窗会打碎玻璃，一会儿会自动复原</span></li>
             <li><span class="help-k">雪坡</span><span class="help-v">右侧后方雪坡：点雪面滚大雪球，点坡上的红雪橇滑一趟</span></li>
             <li><span class="help-k">烟囱</span><span class="help-v">飘出一缕暖暖的炊烟</span></li>
             <li><span class="help-k">石头</span><span class="help-v">踢它一脚，石头蹦跳着滚开，留下雪痕</span></li>
@@ -521,10 +521,10 @@
         <section class="help-sec">
           <h3>按钮互动</h3>
           <ul class="help-list">
-            <li><span class="help-k">狐狸踩雪</span><span class="help-v">一只狐狸踩着雪走过，留下一串脚印</span></li>
+            <li><span class="help-k">狐狸踩雪</span><span class="help-v">一只狐狸踩着雪走过，留下一串脚印；扔雪球打中它会把它吓跑</span></li>
             <li><span class="help-k">堆雪人</span><span class="help-v">三个雪球滚进院子，一层层叠成雪人</span></li>
             <li><span class="help-k">打雪仗</span><span class="help-v">需先打开「扔雪球」；雪球一串接一串甩出去，砸出一地小坑</span></li>
-            <li><span class="help-k">阵风</span><span class="help-v">卷起贴地雪雾，把雪吹向下风处</span></li>
+            <li><span class="help-k">阵风</span><span class="help-v">卷起贴地雪雾，把雪吹向下风处；还会吹偏雪球、吹落残雪、吹斜火苗与炊烟</span></li>
           </ul>
         </section>
         <section class="help-sec">
@@ -1703,11 +1703,12 @@ const ROOF = (function () {
   roofMesh.receiveShadow = true;
   cabin.add(roofMesh);
 
-  const panes = new THREE.Mesh(mergeParts([
-    box(1.0, 0.8, 0.04, 0xffffff, wx, wy, D / 2 + 0.02),
-    box(0.04, 0.8, 0.9, 0xffffff, W / 2 + 0.02, wy, szw),
-  ]), paneMat);
-  cabin.add(panes);
+  // 前后两块窗玻璃拆成独立网格，才能单独被雪球砸碎和复原
+  const paneFront = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.8, 0.04), paneMat);
+  paneFront.position.set(wx, wy, D / 2 + 0.02);
+  const paneSide = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.8, 0.9), paneMat);
+  paneSide.position.set(W / 2 + 0.02, wy, szw);
+  cabin.add(paneFront, paneSide);
 
   // 前坡的积雪：可以整块滑落
   const slabBase = new THREE.Vector3(0, yRidge - sinT * a + cosT * lift, cosT * a + sinT * lift);
@@ -1718,7 +1719,7 @@ const ROOF = (function () {
   slab.receiveShadow = true;
   cabin.add(slab);
 
-  return { TH, sinT, cosT, slab, slabBase, down: new THREE.Vector3(0, -sinT, cosT), normal: new THREE.Vector3(0, cosT, sinT), eave: cosT * (a + snowLen / 2), yRidge, width: W + 0.5, len: snowLen };
+  return { TH, sinT, cosT, slab, slabBase, down: new THREE.Vector3(0, -sinT, cosT), normal: new THREE.Vector3(0, cosT, sinT), eave: cosT * (a + snowLen / 2), yRidge, width: W + 0.5, len: snowLen, paneFront, paneSide };
 })();
 // 烟囱口的世界坐标（小屋局部坐标 (-1.25, yRidge + 1.3, -0.75)）
 cabin.updateMatrixWorld(true);
@@ -1843,6 +1844,139 @@ warmGlows.push({ s: makeGlow(2.4, 1.65, 0.1, 2.6, 0.36, cabin), o: 0.36 });
 const windowLight = new THREE.PointLight(0xffb873, 5, 7.5, 2);
 windowLight.position.set(0.9, 1.7, 2.4);
 cabin.add(windowLight);
+
+// ---- 可被雪球砸碎的窗玻璃（前窗 / 侧窗；碎片落地，22s 后自动复原，铺平雪地立即复原） ----
+const glassMat = new THREE.MeshStandardMaterial({ color: 0xd6edf8, roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.88, flatShading: true });
+const shardGeo = new THREE.TetrahedronGeometry(0.055, 0);
+const holeMat = new THREE.MeshBasicMaterial({ color: 0x130f1c, side: THREE.DoubleSide });
+const shards = [];
+function makeBrokenPane(w, h, seed) {
+  const g = new THREE.Group();
+  g.visible = false;
+  g.add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), holeMat));
+  const rnd = mulberry32(seed);
+  for (let i = 0; i < 7; i++) {
+    const m = new THREE.Mesh(shardGeo, glassMat);
+    const edge = i % 4, t = rnd() * 1.72 - 0.86;
+    let px, py;
+    if (edge === 0) { px = t * w * 0.5; py = h * 0.45; }
+    else if (edge === 1) { px = t * w * 0.5; py = -h * 0.45; }
+    else if (edge === 2) { px = -w * 0.46; py = t * h * 0.5; }
+    else { px = w * 0.46; py = t * h * 0.5; }
+    m.position.set(px, py, 0.014);
+    m.scale.set(0.5 + rnd() * 0.5, 0.5 + rnd() * 0.55, 0.25);
+    m.rotation.z = rnd() * TAU;
+    g.add(m);
+  }
+  return g;
+}
+const winFrontBroken = makeBrokenPane(1.0, 0.8, 31);
+winFrontBroken.position.set(0.9, 1.65, 1.746);
+cabin.add(winFrontBroken);
+const winSideBroken = makeBrokenPane(0.9, 0.8, 47);
+winSideBroken.position.set(2.146, 1.65, 0.1);
+winSideBroken.rotation.y = Math.PI / 2;
+cabin.add(winSideBroken);
+const windows = {
+  front: { id: 'front', broken: false, t: 0, restoreT: 0, pane: ROOF.paneFront, brokenGroup: winFrontBroken, cx: 0.9, cy: 1.65, cz: 1.746, ix: 0, iz: 1 },
+  side: { id: 'side', broken: false, t: 0, restoreT: 0, pane: ROOF.paneSide, brokenGroup: winSideBroken, cx: 2.146, cy: 1.65, cz: 0.1, ix: 1, iz: 0 },
+};
+function applyWindowGlow() {
+  const k = (windows.front.broken ? 0 : 1) + (windows.side.broken ? 0 : 1);
+  paneMat.emissiveIntensity = lightsOn ? 2.3 : 0.06;
+  paneMat.color.setHex(lightsOn ? 0xffd9a0 : 0x2f2738);
+  windowLight.intensity = lightsOn ? 5 * (0.35 + 0.325 * k) : 0;
+  if (warmGlows[0]) warmGlows[0].s.material.opacity = lightsOn ? warmGlows[0].o * (windows.front.broken ? 0.15 : 1) : 0;
+  if (warmGlows[1]) warmGlows[1].s.material.opacity = lightsOn ? warmGlows[1].o * (windows.side.broken ? 0.15 : 1) : 0;
+  renderer.toneMappingExposure = lightsOn ? 1.0 : 0.9;
+}
+function breakWindow(w, b) {
+  const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
+  const wp = new THREE.Vector3(w.cx, w.cy, w.cz); cabin.localToWorld(wp);
+  const wn = new THREE.Vector3(w.ix * c + w.iz * s, 0, -w.ix * s + w.iz * c);
+  if (w.broken) {
+    spray(wp.x, wp.y, wp.z, 12, wn.x * 0.5, 0.4, wn.z * 0.5, 1.2, 0.045, 0.8, 0, 2e-5);
+    spray(wp.x, wp.y, wp.z, 5, 0, 0.4, 0, 0.8, 0.1, 1.0, 3, 0);
+    if (!b.wild) setStatus('雪球穿过破窗洞飞进屋里，又“啪”地弹了出来。', 3.2);
+    return;
+  }
+  w.broken = true; w.t = 0; w.restoreT = 22;
+  w.pane.visible = false;
+  w.brokenGroup.visible = true;
+  const n = REDUCED ? 6 : 12;
+  for (let i = 0; i < n; i++) {
+    const mesh = new THREE.Mesh(shardGeo, glassMat);
+    const r = rr(0.7, 1.35);
+    mesh.scale.set(r, r * rr(0.55, 1.05), r * 0.32);
+    mesh.position.set(wp.x + (w.ix ? rr(-0.02, 0.02) : rr(-0.34, 0.34)), wp.y + rr(-0.3, 0.3), wp.z + (w.ix ? rr(-0.34, 0.34) : rr(-0.02, 0.02)));
+    mesh.rotation.set(rand() * TAU, rand() * TAU, rand() * TAU);
+    scene.add(mesh);
+    const out = rr(0.8, 2.2);
+    shards.push({ mesh, win: w, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, vx: wn.x * out + rr(-0.6, 0.6), vy: rr(0.4, 1.9), vz: wn.z * out + rr(-0.6, 0.6), sx: rr(-7, 7), sz: rr(-7, 7), age: 0, laid: false, life: 4.5 });
+  }
+  spray(wp.x, wp.y, wp.z, 24, wn.x * 1.2, 0.5, wn.z * 1.2, 1.8, 0.045, 0.85, 0, 3e-5);
+  spray(wp.x, wp.y, wp.z, 8, wn.x * 0.8, 0.8, wn.z * 0.8, 1.2, 0.055, 0.9, 1, 2e-5, [0.75, 0.85, 0.94]);
+  spray(wp.x, wp.y, wp.z, 8, 0, 0.5, 0, 1.0, 0.14, 1.2, 3, 0);
+  applyWindowGlow();
+  if (!b.wild) setStatus('哗啦一声，雪球砸碎了窗玻璃，雪沫和碎玻璃落了一地。', 4.2);
+}
+function restoreWindow(w, quiet) {
+  if (!w.broken) return;
+  w.broken = false; w.restoreT = 0;
+  w.pane.visible = true;
+  w.brokenGroup.visible = false;
+  for (let i = shards.length - 1; i >= 0; i--) {
+    if (shards[i].win === w) { scene.remove(shards[i].mesh); shards.splice(i, 1); }
+  }
+  applyWindowGlow();
+  if (!quiet) {
+    const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
+    const wp = new THREE.Vector3(w.cx, w.cy, w.cz); cabin.localToWorld(wp);
+    const nx = w.ix * c + w.iz * s, nz = -w.ix * s + w.iz * c;
+    spray(wp.x, wp.y, wp.z, REDUCED ? 4 : 8, nx * 0.3, 0.5, nz * 0.3, 0.8, 0.035, 0.7, 4, 0, [1.5, 1.8, 2.1]);
+  }
+}
+function resetWindows() {
+  for (const k in windows) {
+    const w = windows[k];
+    w.broken = false; w.t = 0; w.restoreT = 0;
+    w.pane.visible = true;
+    w.brokenGroup.visible = false;
+  }
+  for (const sh of shards) scene.remove(sh.mesh);
+  shards.length = 0;
+  applyWindowGlow();
+}
+function updateWindows(dt) {
+  for (const k in windows) {
+    const w = windows[k];
+    if (!w.broken) continue;
+    w.t += dt;
+    w.restoreT -= dt;
+    if (w.restoreT <= 0) restoreWindow(w, false);
+  }
+  for (let i = shards.length - 1; i >= 0; i--) {
+    const s = shards[i];
+    s.age += dt;
+    if (!s.laid) {
+      s.vy -= 9.8 * dt;
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+      s.mesh.position.set(s.x, s.y, s.z);
+      s.mesh.rotation.x += s.sx * dt; s.mesh.rotation.z += s.sz * dt;
+      const surf = field.heightAt(s.x, s.z) + 0.025;
+      if (s.y <= surf && field.inside(s.x, s.z)) {
+        s.y = surf; s.laid = true; s.life = 4.5;
+        s.mesh.position.y = s.y;
+        s.mesh.rotation.x = Math.PI / 2 + rr(-0.25, 0.25);
+        s.mesh.rotation.z = rr(-0.3, 0.3);
+      } else if (s.y < -1) { scene.remove(s.mesh); shards.splice(i, 1); continue; }
+    } else {
+      s.life -= dt;
+      if (s.life < 0.6) s.mesh.scale.multiplyScalar(Math.max(0.01, 1 - dt * 2.0));
+      if (s.life <= 0) { scene.remove(s.mesh); shards.splice(i, 1); }
+    }
+  }
+}
 
 // ---- 路灯 ----
 const LAMP = { x: 0.5, z: -1.5 };
@@ -2606,7 +2740,7 @@ function buildFox() {
 const fox = {
   model: buildFox(), active: false, state: 'walk', t: 0, x: 0, y: 0, z: 0, heading: 0, speed: 0,
   wps: [], wp: 0, phase: 0, lastStep: [0, 0, 0, 0], traveled: 0, nextPause: 3, nextPounce: 5,
-  pounce: null, seed: 0, scripted: false, pounceWp: -1,
+  pounce: null, seed: 0, scripted: false, pounceWp: -1, fleeDir: { x: 0, z: 1 },
 };
 fox.model.root.visible = false;
 scene.add(fox.model.root);
@@ -2783,6 +2917,41 @@ function updateFox(dt, time) {
       fox.nextPounce = fox.t + rr(5, 10);
       fox.nextPause = fox.t + rr(3, 6);
     }
+  } else if (fox.state === 'flee') {
+    // 被雪球打中：夹起尾巴朝雪球来向的远处一溜烟逃出院子
+    let ax = fox.fleeDir.x, az = fox.fleeDir.z;
+    for (const o of obstacles) {
+      const ox = fox.x - o.x, oz = fox.z - o.z, od = Math.hypot(ox, oz) || 1e-6, lim = o.r + 0.7;
+      if (od < lim) { const k = (lim - od) / 0.7 * 2.0; ax += ox / od * k; az += oz / od * k; }
+    }
+    {
+      const l = worldToCabin(fox.x, fox.z, tmp2);
+      const ex = Math.abs(l.x) - cabinBox.hx, ez = Math.abs(l.z) - cabinBox.hz;
+      if (ex < 0.8 && ez < 0.8) {
+        const alongX = ex > ez;
+        const lx2 = alongX ? Math.sign(l.x) || 1 : 0, lz2 = alongX ? 0 : Math.sign(l.z) || 1;
+        const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
+        const k = (0.8 - Math.max(ex, ez)) / 0.8 * 2.6;
+        ax += (lx2 * c + lz2 * s) * k;
+        az += (-lx2 * s + lz2 * c) * k;
+      }
+    }
+    const al = Math.hypot(ax, az) || 1;
+    fox.heading += clamp(wrapAngle(Math.atan2(ax / al, az / al) - fox.heading), -6.5 * dt, 6.5 * dt);
+    fox.speed = damp(fox.speed, 3.6, 9, dt);
+    const fstep = fox.speed * dt;
+    fox.x += Math.sin(fox.heading) * fstep;
+    fox.z += Math.cos(fox.heading) * fstep;
+    fox.traveled += fstep;
+    fox.phase += fstep / 0.26 * TAU;
+    legAmp = 1;
+    crouch = 0.3;
+    pitch = -0.16;
+    tailX = 0.02;
+    tailY = 0;
+    fox.y = damp(fox.y, field.heightAt(fox.x, fox.z) + 0.32, 14, dt);
+    if (rand() < dt * 26) spray(fox.x - Math.sin(fox.heading) * 0.25, fox.y - 0.08, fox.z - Math.cos(fox.heading) * 0.25, 2, -Math.sin(fox.heading) * 0.5, 0.6, -Math.cos(fox.heading) * 0.5, 1.0, 0.035, 0.55, 0, 0);
+    if (fox.t > 4.5 || Math.abs(fox.x) > HALF + 2.2 || Math.abs(fox.z) > HALF + 2.2) { endFox(); return; }
   }
 
   m.root.position.set(fox.x, fox.y, fox.z);
@@ -2990,6 +3159,7 @@ const roof = { state: 'idle', t: 0, s: 0, v: 0, grow: 1, chunks: [] };
 function startRoof() {
   if (roof.state !== 'idle' || roof.grow < 0.95) return false;
   removeDecals('roof');
+  snowShed.spots = snowShed.spots.filter((s) => s.kind !== 'roof');
   roof.state = 'slide'; roof.t = 0; roof.s = 0; roof.v = 0;
   return true;
 }
@@ -3357,8 +3527,80 @@ function spawnClumpAt(x, y, z, delay, r) {
   clumps.push({ mesh, delay, r, vy: 0, spin: rr(-3, 3), x, y, z });
 }
 
+// ===== 被打松的屋面积雪 / 墙体积雪：残留雪持续掉落，阵风加速并吹向下风 =====
+const snowShed = { spots: [], emitted: 0, gustEmitted: 0 };
+function addShedSpot(kind, pos, dir, normal) {
+  for (const sp of snowShed.spots) {
+    if (sp.kind === kind && Math.hypot(sp.x - pos.x, sp.z - pos.z) < 1.2) {
+      sp.life = 9.5; sp.rate = Math.min(1.5, sp.rate + 0.35);
+      return sp;
+    }
+  }
+  if (snowShed.spots.length >= 10) snowShed.spots.shift();
+  const sp = {
+    kind, x: pos.x, y: pos.y, z: pos.z,
+    dx: dir.x, dy: dir.y, dz: dir.z,
+    nx: normal.x, ny: normal.y, nz: normal.z,
+    life: 9.5, emitT: rand(), clumpT: rr(0.5, 1.1), rate: 1,
+  };
+  snowShed.spots.push(sp);
+  return sp;
+}
+function resetSnowShed() {
+  snowShed.spots.length = 0;
+  snowShed.emitted = 0;
+  snowShed.gustEmitted = 0;
+}
+function updateSnowShed(dt) {
+  const gs = gust.active ? gust.strength : 0;
+  const windK = gs > 0.02 ? 0.55 + gs * 2.6 : 1;
+  for (let i = snowShed.spots.length - 1; i >= 0; i--) {
+    const sp = snowShed.spots[i];
+    sp.life -= dt * (gs > 0.02 ? 1.4 + gs * 1.6 : 1);
+    if (sp.life <= 0) { snowShed.spots.splice(i, 1); continue; }
+    sp.emitT += dt * 13 * windK * sp.rate;
+    while (sp.emitT >= 1) {
+      sp.emitT -= 1;
+      const px = sp.x + rr(-0.22, 0.22) + sp.nx * 0.03;
+      const py = sp.y + rr(-0.02, 0.08);
+      const pz = sp.z + rr(-0.22, 0.22) + sp.nz * 0.03;
+      let vx = sp.dx * rr(0.25, 0.7) + rr(-0.18, 0.18);
+      let vy = -rr(0.05, 0.35) + sp.dy * 0.2;
+      let vz = sp.dz * rr(0.25, 0.7) + rr(-0.18, 0.18);
+      if (gs > 0.05) {
+        vx += gust.dx * rr(1.4, 3.4) * gs;
+        vz += gust.dz * rr(1.4, 3.4) * gs;
+        vy += rr(0.05, 0.35);
+        snowShed.gustEmitted++;
+      }
+      spawnParticle(px, py, pz, vx, vy, vz, rr(0.028, 0.065), rr(0.6, 1.1), rand() < 0.32 ? 3 : 0, 0, 0);
+      snowShed.emitted++;
+    }
+    sp.clumpT -= dt * windK;
+    if (sp.clumpT <= 0) {
+      sp.clumpT = rr(0.55, 1.05);
+      if (clumps.length < 10 && snowShed.spots.length <= 8) {
+        let cx = sp.x + rr(-0.15, 0.15) + sp.nx * 0.12;
+        let cz = sp.z + rr(-0.15, 0.15) + sp.nz * 0.12;
+        if (gs > 0.1) { cx += gust.dx * 0.9 * gs; cz += gust.dz * 0.9 * gs; }
+        if (field.inside(cx, cz)) {
+          spawnClumpAt(cx, sp.y + 0.02, cz, 0, rr(0.035, 0.065));
+          snowShed.emitted++;
+          if (gs > 0.05) snowShed.gustEmitted++;
+        }
+      }
+    }
+  }
+}
+
 // 判断一个点是否落在某个可被雪球命中的物体里
 function probeObjects(x, y, z) {
+  // 狐狸（正在院子里时可以被雪球打中）
+  if (fox.active) {
+    const dx = x - fox.x, dz = z - fox.z, dy = y - fox.y;
+    // 狐狸在走动，命中盒放宽一些，保证朝它扔的雪球能打中
+    if (dx * dx + dz * dz < 0.9 * 0.9 && dy > -0.42 && dy < 0.55) return { kind: 'fox', x, y, z };
+  }
   // 木屋（局部坐标）
   {
     const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
@@ -3376,6 +3618,23 @@ function probeObjects(x, y, z) {
         const snowy = !front || (roof.state === 'idle' && roof.grow > 0.85);
         return snowy ? { kind: 'roofSnow', front, lx, ly, lz, x, y, z } : { kind: 'roofTile', lx, ly, lz, x, y, z };
       }
+    }
+    // 前窗 / 侧窗玻璃
+    if (lx > 0.38 && lx < 1.42 && ly > 1.24 && ly < 2.07 && lz > 1.56 && lz < 1.80) {
+      return { kind: 'window', win: 'front', lx, ly, lz, x, y, z };
+    }
+    if (lx > 1.98 && lx < 2.18 && lz > -0.39 && lz < 0.59 && ly > 1.24 && ly < 2.07) {
+      return { kind: 'window', win: 'side', lx, ly, lz, x, y, z };
+    }
+    // 墙体积雪：前后窗台 / 柴垛顶
+    if (lx > 0.2 && lx < 1.6 && ly > 0.95 && ly < 1.24 && lz > 1.5 && lz < 2.12) {
+      return { kind: 'wallSnow', which: 'front', lx, ly, lz, x, y, z };
+    }
+    if (lx > 1.98 && lx < 2.44 && lz > -0.6 && lz < 0.8 && ly > 0.95 && ly < 1.24) {
+      return { kind: 'wallSnow', which: 'side', lx, ly, lz, x, y, z };
+    }
+    if (lx > 2.22 && lx < 3.22 && lz > -1.12 && lz < -0.08 && ly > 0.45 && ly < 0.78) {
+      return { kind: 'wallSnow', which: 'wood', lx, ly, lz, x, y, z };
     }
     // 墙体
     if (Math.abs(lx) < 2.12 && Math.abs(lz) < 1.72 && ly > 0 && ly < 2.56) {
@@ -3417,12 +3676,12 @@ function probeObjects(x, y, z) {
       if (dx * dx + dy * dy + dz * dz <= (b.r + 0.015) * (b.r + 0.015)) return { kind: 'snowman', ball: b, x, y, z };
     }
   }
-  // 小红雪橇（当木器反馈）
+  // 小红雪橇（被雪球砸中会晃一下，停在坡顶时还会被撞滑下去）
   if (sled && sled.state !== 'fadeOut' && sled.state !== 'fadeIn') {
     const dx = x - sled.x, dz = z - sled.z;
     if (dx * dx + dz * dz < 0.28 && y > sled.y - 0.05 && y < sled.y + 0.62) {
       const d = Math.hypot(dx, dz) || 1;
-      return { kind: 'wood', nx: dx / d, nz: dz / d, x, y, z };
+      return { kind: 'sled', nx: dx / d, nz: dz / d, x, y, z };
     }
   }
   // 石头
@@ -3491,6 +3750,73 @@ function impactBall(b, hit) {
     return;
   }
 
+  if (kind === 'window') {
+    breakWindow(windows[hit.win], b);
+    return;
+  }
+
+  if (kind === 'wallSnow') {
+    const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
+    const which = hit.which;
+    let localPos, localN;
+    if (which === 'front') {
+      localPos = new THREE.Vector3(clamp(hit.lx, 0.35, 1.45), 1.14, 1.84);
+      localN = new THREE.Vector3(0, 0.34, 1).normalize();
+    } else if (which === 'side') {
+      localPos = new THREE.Vector3(2.24, 1.14, clamp(hit.lz, -0.46, 0.66));
+      localN = new THREE.Vector3(1, 0.34, 0).normalize();
+    } else {
+      localPos = new THREE.Vector3(clamp(hit.lx, 2.38, 3.02), 0.67, clamp(hit.lz, -0.94, -0.26));
+      localN = new THREE.Vector3(0, 1, 0);
+    }
+    _wp.copy(localPos);
+    cabin.localToWorld(_wp);
+    const wnx = localN.x * c + localN.z * s, wnz = -localN.x * s + localN.z * c;
+    addDecal('wallSnow', cabin, makeDentGeom(rr(0.075, 0.11), 'snow'), localPos, localN);
+    pruneDecals('wallSnow', 10);
+    spray(_wp.x, _wp.y, _wp.z, 18, wnx * 1.1, 0.45, wnz * 1.1, 1.6, 0.04, 0.8, 0, 2e-5);
+    spray(_wp.x, _wp.y, _wp.z, 6, wnx * 0.7, 0.8, wnz * 0.7, 1.3, 0.05, 0.8, 1, 2e-5);
+    spray(_wp.x, _wp.y, _wp.z, 6, 0, 0.35, 0, 0.9, 0.12, 1.0, 3, 0);
+    addShedSpot('wall', { x: _wp.x, y: _wp.y, z: _wp.z }, { x: wnx * 0.25, y: -0.95, z: wnz * 0.25 }, { x: wnx, y: localN.y, z: wnz });
+    if (!b.wild) setStatus(which === 'wood' ? '雪球砸在柴垛顶的积雪上，雪沫和碎雪簌簌往下掉。' : '雪球砸在窗台的积雪上，雪沫和碎雪簌簌往下掉。', 4);
+    return;
+  }
+
+  if (kind === 'fox') {
+    const fy = fox.y;
+    spray(b.x, b.y, b.z, 26, -b.vx * 0.1, 1.0, -b.vz * 0.1, 1.6, 0.045, 0.8, 0, 0);
+    spray(fox.x, fy + 0.1, fox.z, 18, 0, 0.9, 0, 1.4, 0.05, 0.9, 1, 5e-5);
+    spray(fox.x, fy + 0.15, fox.z, 10, 0, 0.5, 0, 1.0, 0.13, 1.1, 3, 0);
+    for (let i = 0; i < 10; i++) {
+      spawnParticle(fox.x + rr(-0.22, 0.22), fy + rr(-0.05, 0.35), fox.z + rr(-0.22, 0.22),
+        rr(-0.5, 0.5), rr(0.4, 1.2), rr(-0.5, 0.5), rr(0.04, 0.08), rr(0.5, 1.0), 0, 0, 0);
+    }
+    if (fox.state !== 'flee') {
+      fox.pounce = null;
+      fox.state = 'flee';
+      fox.t = 0;
+      const sp = Math.hypot(b.vx, b.vz) || 1;
+      fox.fleeDir = { x: b.vx / sp, z: b.vz / sp };
+      if (!b.wild) setStatus('雪球正中狐狸！它吓了一跳，夹起尾巴一溜烟逃出了院子。', 4.2);
+    } else if (!b.wild) {
+      setStatus('狐狸已经吓得跑远了。', 2.4);
+    }
+    return;
+  }
+
+  if (kind === 'sled') {
+    spray(b.x, b.y, b.z, 16, 0, 0.8, 0, 1.6, 0.045, 0.8, 0, 2e-5);
+    spray(b.x, b.y, b.z, 8, 0.4, 0.9, 0.4, 1.3, 0.05, 0.8, 1, 2e-5, [0.42, 0.3, 0.24]);
+    spray(b.x, b.y, b.z, 5, 0, 0.5, 0, 0.9, 0.11, 1.0, 3, 0);
+    if (sled.state === 'rest-start') {
+      pokeSled();
+      setStatus('雪球撞在红雪橇上，它晃了晃，顺着雪坡滑进了院子。', 3.4);
+    } else if (!b.wild) {
+      setStatus(sled.state === 'rest-end' ? '雪球敲在红雪橇上，“咚”的一声。' : '雪球擦过红雪橇，它正顺着坡往下滑。', 3.2);
+    }
+    return;
+  }
+
   if (kind === 'roofSnow') {
     const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
     const front = hit.lz >= 0;
@@ -3509,6 +3835,9 @@ function impactBall(b, hit) {
     const dzs = front ? 1 : -1;
     spray(_wp.x, _wp.y, _wp.z, 6, dzs * ROOF.cosT * s * 1.3, -ROOF.sinT * 1.3 + 0.3, dzs * ROOF.cosT * c * 1.3, 0.5, 0.05, 0.7, 1, 3e-5);
     spray(_wp.x, _wp.y, _wp.z, 5, _wn.x * 0.5, 0.5, _wn.z * 0.5, 0.8, 0.11, 1.0, 3, 0);
+    // 打松的残雪会继续掉落，阵风时吹落更快；前檐附近还会被震落一根冰凌
+    addShedSpot('roof', { x: _wp.x, y: _wp.y, z: _wp.z }, { x: dzs * ROOF.cosT * s, y: -ROOF.sinT, z: dzs * ROOF.cosT * c }, { x: _wn.x, y: _wn.y, z: _wn.z });
+    if (front && Math.abs(hit.lz) > 1.02) dropIcicles(1);
     if (!b.wild) setStatus('雪球在屋顶的积雪上砸出一个凹坑，碎雪顺着屋面滑了下去。', 4);
     return;
   }
@@ -3712,9 +4041,15 @@ function updateThrown(dt) {
     const b = thrown[i];
     const steps = 3, h = dt / steps;
     let dead = false;
+    const gustK = (gust.active && gust.strength > 0.01) ? gust.strength : 0;
     for (let s = 0; s < steps && !dead; s++) {
       b.age += h;
       b.vy -= 9.8 * h;
+      if (gustK > 0) {
+        // 阵风下雪球在飞行中被风推向下风处
+        b.vx += gust.dx * 3.2 * gustK * h;
+        b.vz += gust.dz * 3.2 * gustK * h;
+      }
       b.x += b.vx * h; b.y += b.vy * h; b.z += b.vz * h;
       const hit = probeObjects(b.x, b.y, b.z);
       if (hit) {
@@ -3729,6 +4064,9 @@ function updateThrown(dt) {
         break;
       }
       if (b.age > 4 || b.y < -3) dead = true;
+    }
+    if (!dead && gustK > 0.15 && rand() < dt * 28 * gustK) {
+      spawnParticle(b.x, b.y, b.z, gust.dx * rr(1.8, 3.6) * gustK, rr(-0.2, 0.3), gust.dz * rr(1.8, 3.6) * gustK, rr(0.03, 0.06), rr(0.4, 0.8), 2, 0);
     }
     b.mesh.position.set(b.x, b.y, b.z);
     if (dead) {
@@ -3870,6 +4208,8 @@ function updateFire(dt, time) {
 
   const level = fireLevel();
   const site = fire.site;
+  const gwind = gust.active ? gust.strength : 0;
+  const gwx = gust.dx * gwind, gwz = gust.dz * gwind;
   fire.flare = Math.max(0, fire.flare - dt * 2.3);
   const flare = fire.flare;
   const boost = 1 + flare * 0.9;
@@ -3883,6 +4223,9 @@ function updateFire(dt, time) {
     m.scale.set((0.7 + level * 0.4) * (1 + flare * 0.22), Math.max(0.001, s), (0.7 + level * 0.4) * (1 + flare * 0.22));
     m.material.opacity = Math.min(1, level * (0.55 - i * 0.06) * (1 + flare * 0.3));
     m.rotation.y += dt * (1.2 + i * 0.6);
+    // 阵风把火苗吹得向下风倾斜
+    m.rotation.z = -gwx * 0.36;
+    m.rotation.x = gwz * 0.36;
   }
   for (let i = 0; i < fire.glows.length; i++) {
     fire.glows[i].material.opacity = Math.min(1, level * (i === 0 ? 0.28 : 0.22) * (0.9 + 0.1 * Math.sin(time * 8 + i)) * (1 + flare * 0.4));
@@ -3894,11 +4237,11 @@ function updateFire(dt, time) {
     for (let i = 0; i < n; i++) {
       const a = rand() * TAU, rad = rand() * 0.16;
       spawnParticle(site.x + Math.cos(a) * rad, fire.group.position.y + 0.24 + rand() * 0.18, site.z + Math.sin(a) * rad,
-        rr(-0.25, 0.25), rr(0.5, 1.5), rr(-0.25, 0.25), rr(0.02, 0.045), rr(0.9, 2.0), 4, 0, EMBER_TINT);
+        rr(-0.25, 0.25) + gwx * 1.3, rr(0.5, 1.5), rr(-0.25, 0.25) + gwz * 1.3, rr(0.02, 0.045), rr(0.9, 2.0), 4, 0, EMBER_TINT);
     }
     if (rand() < dt * 4 * level) {
       spawnParticle(site.x + rr(-0.3, 0.3), fire.group.position.y + 0.35, site.z + rr(-0.3, 0.3),
-        rr(-0.2, 0.2), rr(0.35, 0.7), rr(-0.2, 0.2), rr(0.12, 0.24), rr(1.2, 2.2), 3, 0);
+        rr(-0.2, 0.2) + gwx * 1.0, rr(0.35, 0.7), rr(-0.2, 0.2) + gwz * 1.0, rr(0.12, 0.24), rr(1.2, 2.2), 3, 0);
     }
   }
 
@@ -4499,11 +4842,7 @@ function setHeavy(v) {
 
 function setLights(v) {
   lightsOn = v;
-  paneMat.emissiveIntensity = v ? 2.3 : 0.06;
-  paneMat.color.setHex(v ? 0xffd9a0 : 0x2f2738);
-  windowLight.intensity = v ? 5 : 0;
-  for (const w of warmGlows) w.s.material.opacity = v ? w.o : 0;
-  renderer.toneMappingExposure = v ? 1.0 : 0.9;
+  applyWindowGlow();
   setStatus(v ? '窗灯与路灯亮了，雪地落回暖色。' : '灯都熄了，雪把最后一点光还给了天。', 3.2);
 }
 
@@ -5198,6 +5537,8 @@ function clearActiveEvents() {
   resetStones();
   resetChimney();
   resetLamp();
+  resetWindows();
+  resetSnowShed();
   removeDecals();
   resetSled();
   resetIcicles();
@@ -5286,6 +5627,8 @@ function step(dt) {
   updateRoof(dt);
   updateIcicles(dt);
   updateGust(dt);
+  updateSnowShed(dt);
+  updateWindows(dt);
   updateBranch(dt);
   updateThrown(dt);
   updateSnowman(dt);
@@ -5351,7 +5694,7 @@ buildSledPath();
 resetSled();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
 }
 
 if (COVER) {
