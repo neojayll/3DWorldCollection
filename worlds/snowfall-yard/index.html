@@ -459,7 +459,7 @@
 </style>
 </head>
 <body>
-  <canvas id="scene" tabindex="0" aria-label="黄昏落雪的小院 3D 场景：雪地会被踩出脚印、被雪球砸出雪坑。拖动环视，滚轮或双指缩放。轻点雪地扔雪球、点天空看流星，点击屋顶、松树、火塘、路灯、雪坡上的红雪橇等物件还有更多互动。"></canvas>
+  <canvas id="scene" tabindex="0" aria-label="黄昏落雪的小院 3D 场景：雪地会被踩出脚印、被雪球砸出雪坑。拖动环视，滚轮或双指缩放。轻点屋顶、松树、火塘、路灯、雪坡上的红雪橇等物件互动、点天空看流星；打开「扔雪球」后点场景任意处投掷雪球，还能砸出雪坑。"></canvas>
 
   <div class="vignette" aria-hidden="true"></div>
 
@@ -472,7 +472,7 @@
     <h1 class="brand"><span>落雪小院</span><span class="en">Snowfall Yard</span></h1>
     <div class="rule"></div>
     <p class="tag">雪会记得每一个脚印</p>
-    <p class="hint"><span class="desk-only">拖动环视 · 滚轮缩放 · 点雪地扔雪球</span><span class="touch-only">拖动环视 · 双指缩放 · 点雪地或物件试试</span></p>
+    <p class="hint"><span class="desk-only">拖动环视 · 滚轮缩放 · 点物件互动</span><span class="touch-only">拖动环视 · 双指缩放 · 点物件互动</span></p>
   </header>
 
   <div class="dock">
@@ -514,7 +514,7 @@
             <li><span class="help-k">烟囱</span><span class="help-v">飘出一缕暖暖的炊烟</span></li>
             <li><span class="help-k">石头</span><span class="help-v">踢它一脚，石头蹦跳着滚开，留下雪痕</span></li>
             <li><span class="help-k">雪人</span><span class="help-v">堆好之后点一点，它会晃着抖落浮雪</span></li>
-            <li><span class="help-k">雪地</span><span class="help-v">轻点扔出一个雪球，砸出小坑；雪堆和雪坡会陷得更深</span></li>
+            <li><span class="help-k">雪地</span><span class="help-v">轻点只留下一点浅印；打开「扔雪球」后点雪地才会扔出雪球砸出雪坑</span></li>
             <li><span class="help-k">天空</span><span class="help-v">点上方没有雪面的天空，划过一颗流星</span></li>
           </ul>
         </section>
@@ -523,14 +523,14 @@
           <ul class="help-list">
             <li><span class="help-k">狐狸踩雪</span><span class="help-v">一只狐狸踩着雪走过，留下一串脚印</span></li>
             <li><span class="help-k">堆雪人</span><span class="help-v">三个雪球滚进院子，一层层叠成雪人</span></li>
-            <li><span class="help-k">打雪仗</span><span class="help-v">雪球一串接一串甩出去，砸出一地小坑</span></li>
+            <li><span class="help-k">打雪仗</span><span class="help-v">需先打开「扔雪球」；雪球一串接一串甩出去，砸出一地小坑</span></li>
             <li><span class="help-k">阵风</span><span class="help-v">卷起贴地雪雾，把雪吹向下风处</span></li>
           </ul>
         </section>
         <section class="help-sec">
           <h3>工具与手势</h3>
           <ul class="help-list">
-            <li><span class="help-k">扔雪球</span><span class="help-v">打开后点场景任意处只会投掷雪球，物体点击互动暂时失效；再点一下恢复。砸中不同物件各有反馈，覆雪处会留下凹坑</span></li>
+            <li><span class="help-k">扔雪球</span><span class="help-v">打开后点场景任意处只会投掷雪球，物体点击互动暂时失效；再点一下恢复。打雪仗也需要先打开它；砸中不同物件各有反馈，覆雪处会留下凹坑</span></li>
             <li><span class="help-k">指尖划雪</span><span class="help-v">在雪地上拖动，划出一道雪沟</span></li>
             <li><span class="help-k">大雪</span><span class="help-v">切换大雪 / 小雪，风和雾也跟着变</span></li>
             <li><span class="help-k">暂停</span><span class="help-v">让小院停住，点物件可以继续</span></li>
@@ -3258,6 +3258,8 @@ const _right = new THREE.Vector3(), _up = new THREE.Vector3();
 const _upV = new THREE.Vector3(0, 1, 0);
 const _wp = new THREE.Vector3(), _wn = new THREE.Vector3(), _dq = new THREE.Quaternion();
 function throwBall(target, wild) {
+  // 唯一投掷总闸：未打开「扔雪球」时不产生任何雪球（含打雪仗队列）
+  if (!throwMode) return;
   const cam = camera.position;
   let ox = cam.x, oy = cam.y - 0.3, oz = cam.z;
   if (wild) {
@@ -3455,7 +3457,10 @@ function aimTarget(clientX, clientY) {
     const h = field.heightAt(px, pz);
     if (py <= h + 0.02) return { x: px, y: h + 0.01, z: pz };
   }
-  return pickSnow(clientX, clientY);
+  const snow = pickSnow(clientX, clientY);
+  if (snow) return snow;
+  // 天空没有雪面落点：沿视线在远处取一点，保证开启后点任意位置都能扔出雪球
+  return { x: o.x + d.x * 16, y: o.y + d.y * 16, z: o.z + d.z * 16 };
 }
 
 function impactBall(b, hit) {
@@ -4175,6 +4180,7 @@ function pickThrowTarget() {
 }
 
 function startFight() {
+  if (!throwMode) return false;
   if (fight.active) return false;
   const n = COARSE ? 5 : 6;
   fight.queue = [];
@@ -4867,21 +4873,13 @@ function handleSceneClick(clientX, clientY) {
     triggerEvent('ball', true);
     return;
   }
-  if (paused) setPaused(false);
-  // 院外远处的地面：把落点夹回有高度模拟的院内，保证真能砸出坑
-  let target = snow;
-  if (!field.inside(snow.x, snow.z)) {
-    let tx = clamp(snow.x, -7.2, 7.2), tz = clamp(snow.z, -7.2, 7.2);
-    const l = worldToCabin(tx, tz, tmp2);
-    if (Math.abs(l.x) < cabinBox.hx + 0.3 && Math.abs(l.z) < cabinBox.hz + 0.3) {
-      const op = openPoint();
-      tx = op.x; tz = op.z;
-    }
-    target = { x: tx, y: field.heightAt(tx, tz), z: tz };
+  // 「扔雪球」关闭时：裸露雪地只留一点无副作用的浅压印，不投掷雪球、不出雪坑
+  if (field.inside(snow.x, snow.z)) {
+    const depth = Math.min(field.snowAt(snow.x, snow.z) * 0.32, 0.02);
+    if (depth > 0.004) field.press(snow.x, snow.z, 0.075, 0.075, 0, depth, 0.35);
   }
-  throwBall(target);
   manualGrace();
-  setStatus('雪球出手了。', 2.2);
+  setStatus('轻点雪地只留下一点浅印；要扔雪球请先打开「扔雪球」。', 2.8);
 }
 
 function updateHover(clientX, clientY) {
@@ -4982,11 +4980,16 @@ function pointerEnd(e) {
   pointers.delete(e.pointerId);
   if (pointers.size === 0) canvas.classList.remove('dragging');
   if (e.type === 'pointerup') {
-    // 记下真正的 pointerup，供 click 兜底判断这次轻点是否已由指针事件处理过
-    lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
-    if (tapStart && !tapStart.moved && !tapStart.suppressed && e.timeStamp - tapStart.t <= 500 && !carveMode) {
+    const wasTap = tapStart && !tapStart.moved && !tapStart.suppressed && !carveMode;
+    if (wasTap && e.timeStamp - tapStart.t <= 500) {
+      // 记下已由 pointerup 处理的轻点，供随后的 click 兜底去重
+      lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
       handleSceneClick(e.clientX, e.clientY);
+    } else if (!wasTap) {
+      // 拖动 / 划雪 / 被吞掉的那一下：记下来，让随后的 click 不再被当成轻点
+      lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
     }
+    // 轻点但事件间隔超时（设备卡顿）：不在这里吞掉，留给随后的 click 兜底
   }
   tapStart = null;
   carveLast = null;
@@ -5037,8 +5040,8 @@ const helpClose = document.getElementById('helpClose');
 const helpDone = document.getElementById('helpDone');
 const hintDesk = document.querySelector('.hint .desk-only');
 const hintTouch = document.querySelector('.hint .touch-only');
-const HINT_DESK = '拖动环视 · 滚轮缩放 · 点雪地扔雪球';
-const HINT_TOUCH = '拖动环视 · 双指缩放 · 点雪地或物件试试';
+const HINT_DESK = '拖动环视 · 滚轮缩放 · 点物件互动';
+const HINT_TOUCH = '拖动环视 · 双指缩放 · 点物件互动';
 const inertEls = [canvas, document.querySelector('.hud'), document.querySelector('.topnav'), document.querySelector('.dock')].filter(Boolean);
 let helpOpen = false, helpPrevFocus = null;
 
@@ -5082,7 +5085,14 @@ function setThrow(v) {
   throwBtn.setAttribute('aria-pressed', String(v));
   throwTip.hidden = !v;
   canvas.classList.toggle('throwing', v);
-  if (v) canvas.classList.remove('hot');
+  if (v) {
+    canvas.classList.remove('hot');
+    setHintText('点场景任意处投掷雪球');
+  } else {
+    if (!carveMode) setHintText(null);
+    // 关闭投掷时，收掉还没甩完的打雪仗队列，避免开关关掉后仍有雪球飞出
+    if (fight.active) { fight.queue.length = 0; fight.active = false; }
+  }
 }
 let menuTimer = 0;
 function setMenu(open) {
@@ -5130,8 +5140,12 @@ menuBtn.addEventListener('click', () => setMenu(!panelEl.classList.contains('ope
 document.querySelectorAll('[data-event]').forEach((btn) => {
   btn.addEventListener('click', () => {
     if (btn.disabled) return;
-    if (paused) setPaused(false);
     const id = btn.getAttribute('data-event');
+    if (id === 'fight' && !throwMode) {
+      setStatus('打雪仗要先打开「扔雪球」。', 2.4);
+      return;
+    }
+    if (paused) setPaused(false);
     if (id === 'snowman' && snowman.built) {
       wobbleSnowman();
       return;
@@ -5147,11 +5161,11 @@ throwBtn.addEventListener('click', () => {
 });
 carveBtn.addEventListener('click', () => {
   setCarve(!carveMode);
-  setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟。' : '轻点场景：点雪地扔雪球，点物件互动。', 3.2);
+  setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟。' : '轻点场景：点雪地只留浅印，点物件互动。', 3.2);
 });
 carveExitBtn.addEventListener('click', () => {
   setCarve(false);
-  setStatus('已退出划雪，可以拖镜头、点雪地扔雪球了。', 3);
+  setStatus('已退出划雪，可以拖镜头、点物件互动了。', 3);
 });
 pauseBtn.addEventListener('click', () => {
   setPaused(!paused);
