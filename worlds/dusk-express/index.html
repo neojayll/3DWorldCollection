@@ -4702,7 +4702,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     spawnRing(wx, y, z, size * 1.9, 1.0, 0.66, 0.34);
     spawnShards(wx, y, z, size);
     shakeAmt = Math.min(1, shakeAmt + 0.38);
-    if (thudTimer <= 0) { thudTimer = 0.14; impactThud(); }
+    if (thudTimer <= 0) { thudTimer = 0.14; impactThud(); impactTextureSound(wet, snowAcc > 0.35, biome); }
     var i, a, sp, rr;
     if (wet) {
       // lake / sea: the rock quenches and throws up a tall white plume of salt mist
@@ -4831,6 +4831,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (burstTimer <= 0) {
         burstTimer = rand(1.1, 1.7);
         for (var b = 0; b < 5; b++) launchRock();
+        rockVolleySound();
         shakeAmt = Math.max(shakeAmt, 0.5);
       }
     } else if (!erupting) burstTimer = 0.4;
@@ -5201,7 +5202,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   function setMode(m) {
     if (m === mode) return;
-    mode = m;
+    mode = m; uiSound('switch');
     var btns = document.querySelectorAll('.modes button');
     for (var i = 0; i < btns.length; i++) {
       btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-mode') === m ? 'true' : 'false');
@@ -5401,7 +5402,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var aWaveG = null, aGustG = null, aVolG = null;
   var aCtx = null, aMaster = null, aNoise = null, aOn = false;
   var aRainG = null, aHailG = null, aRumF = null, aWindG = null, aEchoWet = null;
-  var aWxTimer = 0, aHailTimer = 0;
+  var aWxTimer = 0, aHailTimer = 0, aPink = null, aBrown = null, aLeafG = null, aSquealG = null, aSquealO = null, aVolSubG = null;
+  var aBiomeBuses = {}, aDetailT = 0.8, aRainDropT = 0.05, aFireT = 0.08;
+  var aPrevDist = null, aApproachKey = null, aPrevTunnelF = 0, aPrevTrackKind = null, aAnyBurn = false;
   var clackDist = 0, clackSide = 1;
 
   function aBuild() {
@@ -5509,10 +5512,91 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     vol.connect(volF); volF.connect(volG); volG.connect(aMaster);
     vol.start();
     aVolG = volG;
+    // sub-bass infrasound bed under the volcano (taller plumes carry deeper energy)
+    var vSub = aCtx.createOscillator(); vSub.type = 'sine'; vSub.frequency.value = 38;
+    var vSubLfo = aCtx.createOscillator(); vSubLfo.frequency.value = 0.43;
+    var vSubLfoG = aCtx.createGain(); vSubLfoG.gain.value = 7;
+    vSubLfo.connect(vSubLfoG); vSubLfoG.connect(vSub.frequency);
+    var vSubG = aCtx.createGain(); vSubG.gain.value = 0.35;
+    vSub.connect(vSubG); vSubG.connect(volG);
+    vSub.start(); vSubLfo.start();
+    aVolSubG = vSubG;
+
+    // pink & brown noise give wind, foliage and water a softer, organic spectrum
+    aPink = aCtx.createBuffer(1, Math.floor(aCtx.sampleRate * 3), aCtx.sampleRate);
+    aBrown = aCtx.createBuffer(1, Math.floor(aCtx.sampleRate * 3), aCtx.sampleRate);
+    var pd = aPink.getChannelData(0), bd = aBrown.getChannelData(0), b0 = 0, b1 = 0, b2 = 0, br = 0;
+    for (var pi = 0; pi < pd.length; pi++) {
+      var wn = Math.random() * 2 - 1;
+      b0 = 0.99765 * b0 + wn * 0.099046;
+      b1 = 0.963 * b1 + wn * 0.2965164;
+      b2 = 0.57 * b2 + wn * 1.0526913;
+      pd[pi] = (b0 + b1 + b2 + wn * 0.1848) * 0.16;
+      br = (br + 0.02 * wn) / 1.02; bd[pi] = br * 3.5;
+    }
+    function bed(buf, type, fq, q, g0, lfoHz, lfoDepth, lfoTarget, bus) {
+      var src = aCtx.createBufferSource(); src.buffer = buf; src.loop = true;
+      var fl = aCtx.createBiquadFilter(); fl.type = type; fl.frequency.value = fq; fl.Q.value = q;
+      var gn = aCtx.createGain(); gn.gain.value = g0;
+      src.connect(fl); fl.connect(gn); gn.connect(bus);
+      if (lfoHz) {
+        var lo = aCtx.createOscillator(); lo.frequency.value = lfoHz;
+        var lg = aCtx.createGain(); lg.gain.value = lfoDepth;
+        lo.connect(lg); lg.connect(lfoTarget === 'f' ? fl.frequency : gn.gain);
+        lo.start();
+      }
+      src.start(); return { f: fl, g: gn };
+    }
+    aBiomeBuses = {};
+    for (var bki = 0; bki < BIOME_KEYS.length; bki++) {
+      var bus = aCtx.createGain(); bus.gain.value = 0; bus.connect(aMaster);
+      aBiomeBuses[BIOME_KEYS[bki]] = bus;
+    }
+    // valley: river babble + fast water ripple + meadow breeze
+    bed(aPink, 'bandpass', 680, 1.1, 0.22, 0.7, 140, 'f', aBiomeBuses.valley);
+    bed(aNoise, 'bandpass', 2100, 2.0, 0.035, 1.3, 0.012, 'g', aBiomeBuses.valley);
+    bed(aPink, 'bandpass', 850, 0.6, 0.11, 0.21, 0.04, 'g', aBiomeBuses.valley);
+    // plains: tall-grass rustle + dry husk scrape
+    bed(aPink, 'bandpass', 2600, 0.6, 0.22, 0.23, 0.1, 'g', aBiomeBuses.plains);
+    bed(aNoise, 'bandpass', 4900, 1.8, 0.03, 0.9, 0.018, 'g', aBiomeBuses.plains);
+    bed(aBrown, 'lowpass', 340, 0.7, 0.1, 0, 0, '', aBiomeBuses.plains);
+    // hills: open meadow wind + rolling grass swish
+    bed(aPink, 'bandpass', 1000, 0.5, 0.18, 0.16, 0.06, 'g', aBiomeBuses.hills);
+    bed(aPink, 'bandpass', 2200, 0.7, 0.13, 0.31, 0.06, 'g', aBiomeBuses.hills);
+    // mountains: narrow resonant howling ridge wind + deep air
+    bed(aPink, 'bandpass', 520, 5.0, 0.42, 0.11, 170, 'f', aBiomeBuses.mountains);
+    bed(aPink, 'bandpass', 1180, 7.0, 0.13, 0.07, 280, 'f', aBiomeBuses.mountains);
+    bed(aBrown, 'lowpass', 120, 0.8, 0.16, 0, 0, '', aBiomeBuses.mountains);
+    // forest: layered canopy leaves + low branch creak body
+    bed(aPink, 'bandpass', 3400, 0.5, 0.22, 0.27, 0.1, 'g', aBiomeBuses.forest);
+    bed(aPink, 'bandpass', 1750, 0.9, 0.12, 0.19, 0.05, 'g', aBiomeBuses.forest);
+    bed(aBrown, 'lowpass', 260, 0.8, 0.11, 0, 0, '', aBiomeBuses.forest);
+    // lake: gentle lapping water + reed rustle
+    bed(aBrown, 'lowpass', 340, 0.9, 0.2, 0.16, 0.08, 'g', aBiomeBuses.lake);
+    bed(aPink, 'bandpass', 780, 1.4, 0.09, 0.6, 80, 'f', aBiomeBuses.lake);
+    bed(aPink, 'bandpass', 2500, 0.8, 0.07, 0.25, 0.03, 'g', aBiomeBuses.lake);
+    // beach: surf foam hiss + sub surf rumble (surge-crash-retreat breathing)
+    bed(aPink, 'bandpass', 1450, 0.5, 0.26, 0.10, 0.12, 'g', aBiomeBuses.beach);
+    bed(aBrown, 'lowpass', 135, 0.8, 0.26, 0.10, 0.1, 'g', aBiomeBuses.beach);
+    bed(aPink, 'bandpass', 700, 0.5, 0.08, 0.2, 0.03, 'g', aBiomeBuses.beach);
+    // ocean: deep swell + broad sea spray + open-water wind whistle
+    bed(aBrown, 'lowpass', 160, 0.8, 0.36, 0.08, 0.14, 'g', aBiomeBuses.ocean);
+    bed(aPink, 'bandpass', 1050, 0.4, 0.2, 0.08, 0.08, 'g', aBiomeBuses.ocean);
+    bed(aPink, 'bandpass', 520, 2.0, 0.11, 0.13, 120, 'f', aBiomeBuses.ocean);
+
+    // falling-leaf weather layer & faint rail-flange singing on curves
+    var lfSrc = aCtx.createBufferSource(); lfSrc.buffer = aPink; lfSrc.loop = true;
+    var lfF = aCtx.createBiquadFilter(); lfF.type = 'bandpass'; lfF.frequency.value = 3100; lfF.Q.value = 0.8;
+    aLeafG = aCtx.createGain(); aLeafG.gain.value = 0;
+    lfSrc.connect(lfF); lfF.connect(aLeafG); aLeafG.connect(aMaster); lfSrc.start();
+
+    aSquealO = aCtx.createOscillator(); aSquealO.type = 'sine'; aSquealO.frequency.value = 1950;
+    aSquealG = aCtx.createGain(); aSquealG.gain.value = 0;
+    aSquealO.connect(aSquealG); aSquealG.connect(aMaster); aSquealO.start();
     return true;
   }
 
-  // weather-driven audio mix, throttled to ~5 Hz
+  // per-frame action timers + weather / biome soundscape mix (5 Hz smoothing)
   function aWeatherUpdate(dt) {
     if (!aCtx || !aOn) return;
     aHailTimer -= dt;
@@ -5520,6 +5604,34 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       aHailTimer = rand(0.04, 0.22) / Math.max(0.3, wx.hail);
       hailTick();
     }
+    // rain bubbles: short upward-chirping droplets, stereo scattered
+    aRainDropT -= dt;
+    if (wx.rain > 0.12 && aRainDropT <= 0 && tunnelViewF < 0.7) {
+      aRainDropT = rand(0.025, 0.12) / Math.max(0.25, wx.rain);
+      var rf0 = rand(620, 1350);
+      toneSeg(rf0, rf0 * rand(1.5, 2.1), 0.022, 'sine', 0.016 * wx.rain, 0, rand(-0.8, 0.8));
+    }
+    aFireT -= dt;
+    if ((eruptF > 0.05 || aAnyBurn) && aFireT <= 0) {
+      aFireT = rand(0.05, 0.2) / Math.max(0.4, eruptF + (aAnyBurn ? 0.4 : 0));
+      fireCrackle(0.02 + 0.03 * eruptF);
+    }
+    // tunnel pressure whoosh on entry and release on exit
+    if (aPrevTunnelF < 0.2 && tunnelF >= 0.2) tunnelThumpSound(true);
+    else if (aPrevTunnelF > 0.25 && tunnelF <= 0.25) tunnelThumpSound(false);
+    aPrevTunnelF = tunnelF;
+    var tk = trackAt(dist);
+    if (aPrevTrackKind && tk !== aPrevTrackKind) deckSwitchSound(tk === 'bridge');
+    aPrevTrackKind = tk;
+    // detect exact boundary crossing between frames
+    if (aPrevDist !== null && dist > aPrevDist && dist - aPrevDist < 45) {
+      for (var bi2 = 0; bi2 < regions.length; bi2++) {
+        var bs = regions[bi2].start;
+        if (bs > aPrevDist && bs <= dist && bi2 === crossIdx) { boundaryArriveSound(regions[bi2].biome); break; }
+      }
+    }
+    aPrevDist = dist;
+
     aWxTimer -= dt;
     if (aWxTimer > 0) return;
     aWxTimer = 0.2;
@@ -5530,9 +5642,55 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     aWindG.gain.setTargetAtTime(0.02 * Math.max(0.15, muffle), t0, 0.4);
     aRumF.frequency.setTargetAtTime(130 - wx.snow * 40 - wx.fog * 20, t0, 0.4);
     aEchoWet.gain.setTargetAtTime(0.35 * tunnelViewF, t0, 0.25);
-    aWaveG.gain.setTargetAtTime(0.07 * waveAmt * (1 - tunnelViewF * 0.8), t0, 0.8);
-    aGustG.gain.setTargetAtTime(0.05 * gustAmt * (1 - tunnelViewF * 0.8), t0, 0.8);
-    aVolG.gain.setTargetAtTime(0.2 * eruptF * (1 - tunnelViewF * 0.7), t0, 0.35);
+    aWaveG.gain.setTargetAtTime(0.035 * waveAmt * (1 - tunnelViewF * 0.8), t0, 0.8);
+    aGustG.gain.setTargetAtTime(0.03 * gustAmt * (1 - tunnelViewF * 0.8), t0, 0.8);
+    aVolG.gain.setTargetAtTime(0.26 * eruptF * (1 - tunnelViewF * 0.6), t0, 0.35);
+    if (aLeafG) aLeafG.gain.setTargetAtTime(0.09 * Math.min(1, wx.leafG + wx.leafR) * (1 - tunnelViewF * 0.8), t0, 0.5);
+    if (aSquealG && aSquealO) {
+      var cvAmt = clamp(Math.abs(curveCurv(dist + 12)) * 2600, 0, 1) * clamp(speedF, 0, 1) * (1 - tunnelF * 0.8);
+      aSquealG.gain.setTargetAtTime(0.0065 * cvAmt, t0, 0.3);
+      aSquealO.frequency.setTargetAtTime(1880 + cvAmt * 340, t0, 0.3);
+    }
+
+    // biome soundscape crossfade: weights blend over +-45 m around the next boundary,
+    // so two adjacent biomes hand over seamlessly instead of switching on a hard line
+    var wts = {}, k2, curRg = regions[crossIdx], nextRg = regions[crossIdx + 1];
+    for (k2 = 0; k2 < BIOME_KEYS.length; k2++) wts[BIOME_KEYS[k2]] = 0;
+    var damp = (1 - tunnelViewF * 0.82) * (1 - wx.snow * 0.2) * (mode === 'ride' ? 0.8 : 1);
+    if (nextRg) {
+      var bm = smooth(nextRg.start - 45, nextRg.start + 45, dist);
+      wts[curRg.biome] += (1 - bm); wts[nextRg.biome] += bm;
+      if (nextRg.start - dist < 32 && nextRg.start - dist > -20 && aApproachKey !== nextRg.start) {
+        aApproachKey = nextRg.start;
+        boundarySwellSound(nextRg.biome);
+      }
+    } else if (curRg) wts[curRg.biome] = 1;
+    for (k2 = 0; k2 < BIOME_KEYS.length; k2++) {
+      var bk = BIOME_KEYS[k2];
+      if (aBiomeBuses[bk]) aBiomeBuses[bk].gain.setTargetAtTime(wts[bk] * damp, t0, 0.4);
+    }
+
+    // stochastic biome life: birds by day, crickets by night, water plinks, bells, gulls
+    aDetailT -= 0.2;
+    aAnyBurn = false;
+    for (var bni = 0; bni < burns.length; bni++) if (burns[bni].on && burns[bni].age < 2.7) { aAnyBurn = true; break; }
+    if (aDetailT <= 0 && tunnelViewF < 0.5) {
+      aDetailT = rand(0.7, 2.3) * (1 + wx.rain * 1.5 + wx.snow);
+      var dom = wts[curRg.biome] >= 0.5 ? curRg.biome : (nextRg ? nextRg.biome : curRg.biome);
+      var pan0 = rand(-0.75, 0.75), rPick = Math.random();
+      if ((wx.leafG + wx.leafR) > 0.3 && rPick < 0.55) leafRustleBurst(0.04);
+      else if ((dom === 'forest' || dom === 'lake' || dom === 'valley' || dom === 'plains' || dom === 'hills') && nightF > 0.55 && wx.rain < 0.3) cricket(pan0);
+      else if ((dom === 'valley' || dom === 'plains' || dom === 'hills' || dom === 'forest') && dayF > 0.35 && wx.rain < 0.4 && rPick < 0.6) birdChirp(pan0);
+      else if (dom === 'valley' || dom === 'lake') waterPlink(pan0, 0.025);
+      else if (dom === 'beach' || dom === 'ocean') {
+        if (dayF > 0.3 && rPick < 0.55) gullCry(pan0);
+        else if (dom === 'ocean' && rPick > 0.72) bellDistant(392, 0.018, 1.6, pan0);
+      } else if (dom === 'mountains' && rPick < 0.5) rockClatter(pan0);
+      else if (dom === 'forest' && rPick < 0.4) woodCreak(pan0);
+      else if ((dom === 'hills' || dom === 'plains' || dom === 'valley') && rPick > 0.6) bellDistant(1174, 0.01, 0.9, pan0);
+      if ((dom === 'mountains' || wx.snow > 0.4) && Math.random() < 0.35) windWhistleSwell(0.035);
+      if (wx.fog > 0.5 && Math.random() < 0.14) foghornSound();
+    }
   }
 
   // a meteor hitting the ground: low thump plus a burst of filtered noise
@@ -5698,6 +5856,176 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     whistleSound();
   }
 
+  /* rich one-shot synthesis & transition / UI action timbres */
+  function aPanNode(panVal) {
+    if (!aCtx.createStereoPanner || panVal === undefined || panVal === null) return null;
+    var pn = aCtx.createStereoPanner(); pn.pan.value = clamp(panVal, -1, 1); return pn;
+  }
+  function toneSeg(f0, f1, dur, type, vol, delay, panVal) {
+    if (!aCtx || !aOn) return;
+    var t0 = aCtx.currentTime + (delay || 0);
+    var o = aCtx.createOscillator(); o.type = type || 'sine';
+    o.frequency.setValueAtTime(Math.max(20, f0), t0);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+    var g = aCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + Math.min(0.012, dur * 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0003, t0 + dur);
+    var pn = aPanNode(panVal);
+    o.connect(g);
+    if (pn) { g.connect(pn); pn.connect(aMaster); } else g.connect(aMaster);
+    o.start(t0); o.stop(t0 + dur + 0.03);
+  }
+  function noiseSeg(type, f0, f1, q, dur, vol, delay, panVal, buf) {
+    if (!aCtx || !aOn) return;
+    var t0 = aCtx.currentTime + (delay || 0);
+    var src = aCtx.createBufferSource(); src.buffer = buf || aNoise; src.loop = true;
+    var f = aCtx.createBiquadFilter(); f.type = type; f.Q.value = q || 0.8;
+    f.frequency.setValueAtTime(Math.max(30, f0), t0);
+    if (f1 && f1 !== f0) f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t0 + dur);
+    var g = aCtx.createGain();
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + Math.min(0.025, dur * 0.2));
+    g.gain.exponentialRampToValueAtTime(0.0003, t0 + dur);
+    var pn = aPanNode(panVal);
+    src.connect(f); f.connect(g);
+    if (pn) { g.connect(pn); pn.connect(aMaster); } else g.connect(aMaster);
+    src.start(t0, Math.random() * 2.2); src.stop(t0 + dur + 0.03);
+  }
+  function birdChirp(pan) {
+    var base = rand(2300, 3900), n = 2 + Math.floor(Math.random() * 3), off = 0;
+    for (var i = 0; i < n; i++) {
+      var up = Math.random() < 0.6;
+      toneSeg(base * (up ? 1 : 1.25), base * (up ? 1.28 : 0.88), rand(0.045, 0.085), 'sine', 0.017, off, pan);
+      off += rand(0.075, 0.12);
+    }
+  }
+  function cricket(pan) {
+    var fq = rand(4100, 4550), n = 3 + Math.floor(Math.random() * 3);
+    for (var i = 0; i < n; i++) toneSeg(fq, fq * 0.99, 0.02, 'sine', 0.009, i * 0.044, pan);
+  }
+  function waterPlink(pan, vol) {
+    var f0 = rand(340, 760);
+    toneSeg(f0, f0 * rand(1.7, 2.3), 0.018, 'sine', vol || 0.024, 0, pan);
+    noiseSeg('bandpass', 1600, 2400, 2, 0.03, 0.008, 0, pan, aPink);
+  }
+  function bellDistant(fq, vol, decay, pan) {
+    [1, 2.01, 2.76].forEach(function (m, i) {
+      toneSeg(fq * m, fq * m, decay * (1 - i * 0.25), 'sine', vol / (i + 1), 0, pan);
+    });
+  }
+  function gullCry(pan) {
+    for (var i = 0; i < 2; i++) {
+      var d = i * 0.34;
+      toneSeg(1650, 1050, 0.26, 'triangle', 0.015, d, pan);
+      noiseSeg('bandpass', 2100, 1400, 3, 0.24, 0.006, d, pan);
+    }
+  }
+  function woodCreak(pan) { toneSeg(165, 118, 0.34, 'sawtooth', 0.007, 0, pan); }
+  function rockClatter(pan) {
+    for (var i = 0; i < 3; i++) noiseSeg('bandpass', rand(1400, 2800), 0, 4, 0.035, 0.022, i * rand(0.06, 0.11), pan);
+  }
+  function leafRustleBurst(vol) {
+    for (var i = 0; i < 7; i++) {
+      var off = i * rand(0.025, 0.055);
+      noiseSeg('bandpass', rand(1800, 5200), 0, 1.4, rand(0.03, 0.07), vol * rand(0.4, 1), off, rand(-0.5, 0.5), aPink);
+    }
+  }
+  function windWhistleSwell(vol) { noiseSeg('bandpass', 460, 880, 5, 1.6, vol, 0, rand(-0.4, 0.4), aPink); }
+  function foghornSound() {
+    toneSeg(116, 112, 2.1, 'triangle', 0.025, 0, -0.5);
+    toneSeg(174, 168, 2.0, 'sine', 0.02, 0.04, -0.5);
+  }
+  function fireCrackle(vol) { noiseSeg('bandpass', rand(700, 2900), 0, 2.2, rand(0.018, 0.05), vol, 0, rand(-0.6, 0.6)); }
+  function rockVolleySound() {
+    noiseSeg('lowpass', 900, 180, 0.8, 1.2, 0.22, 0, 0, aBrown);
+    noiseSeg('bandpass', 2200, 420, 1.4, 1.5, 0.09, 0.05, 0);
+    // falling fire-stone whistle
+    toneSeg(1350, 420, 1.45, 'sine', 0.022, 0.25, 0.25);
+    for (var i = 0; i < 5; i++) fireCrackle(0.04);
+  }
+  function impactTextureSound(wet, snowy, biome) {
+    if (wet) {
+      noiseSeg('bandpass', 900, 320, 0.7, 0.65, 0.16, 0, 0);
+      noiseSeg('highpass', 4200, 3000, 0.8, 2.2, 0.06, 0.12, 0, aPink); // quench steam hiss
+      toneSeg(260, 520, 0.04, 'sine', 0.05, 0.05, 0);
+    } else if (snowy) {
+      noiseSeg('lowpass', 600, 160, 0.8, 0.45, 0.14, 0, 0, aPink);
+      noiseSeg('highpass', 3600, 5200, 0.7, 1.6, 0.035, 0.08, 0, aPink);
+    } else if (biome === 'valley' || biome === 'plains' || biome === 'hills' || biome === 'mountains' || biome === 'forest') {
+      noiseSeg('bandpass', 1100, 450, 0.7, 0.55, 0.11, 0, 0, aPink); // fire whoosh
+      for (var i = 0; i < 4; i++) fireCrackle(0.025);
+    } else {
+      noiseSeg('bandpass', 2400, 700, 1.0, 0.4, 0.1, 0, 0, aPink); // gritty sand scatter
+    }
+  }
+  function tunnelThumpSound(entering) {
+    noiseSeg('lowpass', entering ? 900 : 400, entering ? 160 : 950, 0.7, 0.9, 0.2, 0, 0, aBrown);
+    toneSeg(entering ? 72 : 52, entering ? 34 : 84, 0.7, 'sine', 0.16, 0, 0);
+  }
+  function deckSwitchSound(toBridge) {
+    noiseSeg('bandpass', toBridge ? 420 : 1500, 0, toBridge ? 3 : 1, 0.22, 0.11, 0, 0);
+    toneSeg(toBridge ? 120 : 85, toBridge ? 62 : 50, 0.26, 'sine', 0.12, 0, 0);
+    if (toBridge) noiseSeg('bandpass', 3100, 0, 5, 0.16, 0.03, 0.05, 0.2);
+  }
+  function airBrakeSound() { noiseSeg('highpass', 2600, 4200, 0.8, 1.3, 0.065, 0, 0); }
+  function doorSlideSound(opening) {
+    noiseSeg('bandpass', opening ? 600 : 900, opening ? 1200 : 450, 1.2, 0.65, 0.045, 0.05, 0, aPink);
+    noiseSeg('lowpass', 500, 120, 1, 0.09, 0.07, 0.68, 0);
+  }
+  function carStepSound() {
+    noiseSeg('lowpass', 380, 140, 1, 0.32, 0.09, 0, 0, aBrown);
+    noiseSeg('bandpass', 1800, 0, 2, 0.05, 0.04, 0.26, 0);
+  }
+  function meteorWhooshSound() { noiseSeg('bandpass', 2200, 600, 3, 1.1, 0.014, 0, -0.4, aPink); }
+  function biomeMotif(b, delay) {
+    var d = delay || 0, map = {
+      valley: [587.3, 880], plains: [392, 587.3], hills: [440, 659.2], mountains: [329.6, 493.9],
+      forest: [523.3, 784], lake: [880, 1174.7], beach: [784, 1174.7], ocean: [261.6, 392]
+    };
+    var pair = map[b] || [440, 660];
+    toneSeg(pair[0], pair[0], 0.5, 'sine', 0.032, d, -0.2);
+    toneSeg(pair[1], pair[1], 0.85, 'sine', 0.028, d + 0.16, 0.2);
+    if (b === 'lake' || b === 'valley') { waterPlink(-0.3, 0.018); toneSeg(520, 1040, 0.03, 'sine', 0.016, d + 0.05, 0.3); }
+    else if (b === 'forest' || b === 'plains' || b === 'hills') leafRustleBurst(0.035);
+    else if (b === 'ocean' || b === 'beach') noiseSeg('bandpass', 500, 1500, 0.6, 1.4, 0.06, d, 0, aPink);
+    else if (b === 'mountains') windWhistleSwell(0.035);
+  }
+  function boundarySwellSound(toB) {
+    // cross-biome transition timbre: an airy spectral glide from old air to new air,
+    // stereo pan sweeping across the train, ending in the destination motif
+    var targetF = { valley: 700, plains: 2400, hills: 1300, mountains: 560, forest: 3200, lake: 800, beach: 1350, ocean: 420 }[toB] || 1000;
+    noiseSeg('bandpass', 340, targetF, 1.3, 2.2, 0.11, 0, -0.35, aPink);
+    noiseSeg('bandpass', 900, targetF * 0.7, 2.0, 2.0, 0.05, 0.15, 0.35, aPink);
+    biomeMotif(toB, 1.05);
+  }
+  function boundaryArriveSound(toB) {
+    toneSeg(660, 660, 0.28, 'sine', 0.016, 0, -0.15);
+    biomeMotif(toB, 0.12);
+  }
+  function jumpTransitionSound() {
+    noiseSeg('bandpass', 260, 1800, 1.1, 0.85, 0.13, 0, 0, aPink);
+    toneSeg(70, 140, 0.5, 'sine', 0.1, 0, 0);
+    whistleSound();
+  }
+  function weatherPreviewSound(w) {
+    if (w === 'rain') { for (var i = 0; i < 6; i++) toneSeg(rand(700, 1400), 1800, 0.02, 'sine', 0.018, i * 0.06, rand(-0.6, 0.6)); noiseSeg('bandpass', 2600, 3200, 0.7, 0.8, 0.05, 0, 0, aPink); }
+    else if (w === 'snow') windWhistleSwell(0.05);
+    else if (w === 'hail') { for (var h = 0; h < 7; h++) hailTick(); }
+    else if (w === 'fog') foghornSound();
+    else if (w === 'leafG' || w === 'leafR') leafRustleBurst(0.07);
+    else birdChirp(0.2);
+  }
+  function uiSound(kind) {
+    if (!aCtx || !aOn) return;
+    if (kind === 'switch') { noiseSeg('bandpass', 500, 1500, 1.2, 0.28, 0.045, 0, 0, aPink); toneSeg(420, 560, 0.06, 'sine', 0.025, 0, 0); }
+    else if (kind === 'open') toneSeg(440, 680, 0.07, 'sine', 0.025, 0, 0);
+    else if (kind === 'close') toneSeg(680, 440, 0.06, 'sine', 0.02, 0, 0);
+    else if (kind === 'shutter') { noiseSeg('highpass', 1800, 0, 1, 0.025, 0.09, 0, 0); noiseSeg('highpass', 2400, 0, 1, 0.03, 0.08, 0.045, 0); toneSeg(240, 90, 0.08, 'triangle', 0.04, 0, 0); }
+    else if (kind === 'ratchet') { for (var i = 0; i < 3; i++) noiseSeg('bandpass', 2400, 0, 4, 0.025, 0.03, i * 0.045, 0); }
+    else toneSeg(620, 840, 0.045, 'sine', 0.025, 0, 0);
+  }
+
   var soundBtn = document.querySelector('.sound');
   soundBtn.addEventListener('click', function () {
     if (!aCtx && !aBuild()) return;
@@ -5706,6 +6034,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (aOn) {
       aCtx.resume();
       aMaster.gain.setTargetAtTime(1, aCtx.currentTime, 0.4);
+      toneSeg(523.3, 523.3, 0.5, 'sine', 0.04, 0.45, -0.2); toneSeg(784, 784, 0.8, 'sine', 0.035, 0.6, 0.2);
     } else {
       aMaster.gain.setTargetAtTime(0, aCtx.currentTime, 0.25);
     }
@@ -5761,7 +6090,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var captureNext = false;
   photoBtn.addEventListener('click', function () {
     if (captureNext) return;
-    captureNext = true;
+    captureNext = true; uiSound('shutter');
     document.body.classList.add('shooting');
   });
 
@@ -6120,7 +6449,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var i = 0; i < items.length; i++) {
       items[i].setAttribute('aria-pressed', items[i].getAttribute('data-wx') === w ? 'true' : 'false');
     }
-    if (manual) setAuto(false);
+    if (manual) { setAuto(false); weatherPreviewSound(w); }
   }
   // direct weather menu
   (function () {
@@ -6142,7 +6471,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     weatherBtn.setAttribute('aria-expanded', 'false');
   }
   weatherBtn.addEventListener('click', function (e) {
-    e.stopPropagation();
+    e.stopPropagation(); uiSound('open');
     wxmenu.hidden = !wxmenu.hidden;
     weatherBtn.setAttribute('aria-expanded', wxmenu.hidden ? 'false' : 'true');
      closeQMenu();
@@ -6158,16 +6487,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       hour = parseFloat(this.getAttribute('data-hour'));
       timeSlider.value = hour;
       setAuto(false);
-      clearChips();
+      clearChips(); uiSound('click');
       this.setAttribute('aria-pressed', 'true');
     });
   }
+  timeSlider.addEventListener('change', function () { uiSound('click'); });
   timeSlider.addEventListener('input', function () {
     hour = parseFloat(timeSlider.value) % 24;
     setAuto(false);
     clearChips();
   });
-  autoBtn.addEventListener('click', function () { setAuto(!autoOn); });
+  autoBtn.addEventListener('click', function () { setAuto(!autoOn); uiSound(autoOn ? 'open' : 'close'); });
   setWeather(weatherTarget, false);
 
   /* ---- upcoming scenery control: current/already-rendered regions stay locked ---- */
@@ -6195,6 +6525,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var editable = r && r.start > dist && r.start - dist > SC_LOCK_DIST;
       if (!editable || !BIOMES[v]) { if (r) sel.value = r.biome; return; }
       r.biome = v;
+      uiSound('click'); biomeMotif(v, 0.05);
       toast('后续场景已改 · ' + BIOMES[v].name);
       updateScenePanel(1);
     });
@@ -6219,6 +6550,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     scBody.appendChild(note);
     scHead.addEventListener('click', function () {
       var col = scBody.classList.toggle('collapsed');
+      uiSound(col ? 'close' : 'open');
       scHead.setAttribute('aria-expanded', col ? 'false' : 'true');
     });
   })();
@@ -6236,7 +6568,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var ri = 0; ri < regions.length; ri++) if (regions[ri].start <= dist + 40) regions[ri].scheduled = true;
     for (var ci = 0; ci < 4; ci++) if (uCurve.value[ci].y < dist - 80) uCurve.value[ci].z = 0;
     syncCurveSlots();
-    snapNext = true;
+    snapNext = true; aPrevDist = dist;
+    jumpTransitionSound();
     toast('直达 · ' + BIOMES[currentBiome].name);
   }
   var scUiAcc = 1;
@@ -6290,7 +6623,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       b.setAttribute('role', 'menuitem');
       b.textContent = QKEYS[i] === 'auto' ? '自动' : TIERS[QKEYS[i]].name;
       b.addEventListener('click', function () {
-        setQuality(this.getAttribute('data-q'), true);
+        setQuality(this.getAttribute('data-q'), true); uiSound('click');
         closeQMenu();
       });
       qmenu.appendChild(b);
@@ -6301,7 +6634,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     qualityBtn.setAttribute('aria-expanded', 'false');
   }
   qualityBtn.addEventListener('click', function (e) {
-    e.stopPropagation();
+    e.stopPropagation(); uiSound('open');
     qmenu.hidden = !qmenu.hidden;
     qualityBtn.setAttribute('aria-expanded', qmenu.hidden ? 'false' : 'true');
     closeWxMenu();
@@ -6327,6 +6660,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     speedSlider.value = speedMul;
     speedLabel.textContent = speedText();
     if (manual) {
+      uiSound('ratchet');
       try { localStorage.setItem('de-speed', speedMul); } catch (e) {}
       toast('最高车速：' + speedText());
     }
@@ -6350,6 +6684,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     snapNext = true;
     view.tYaw = -0.38; view.tPitch = 0.04; view.yaw = -0.38; view.pitch = 0.04;
     updateCarNav();
+    carStepSound();
     toast('车厢 \u00b7 ' + CAR_THEMES[rideCarIndex].name);
   }
   document.getElementById('carPrev').addEventListener('click', function (e) { e.stopPropagation(); stepRideCar(-1); });
@@ -6713,14 +7048,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // station-stop state machine: cruise -> brake -> dwell -> depart
     var haltX = stopPending ? haltTargetW - dist : -1000;
     if (stopState === 'cruise') {
-      if (stopPending && tunnelF < 0.15 && haltX > -4 && haltX < 42) stopState = 'brake';
+      if (stopPending && tunnelF < 0.15 && haltX > -4 && haltX < 42) { stopState = 'brake'; airBrakeSound(); }
     } else if (stopState === 'brake') {
       var bk = clamp((haltX + 4) / 30, 0, 1);
       speedF = Math.max(Math.pow(bk, 0.6), 0.175);
       if (bk <= 0.005) {
         haltTargetW = dist - 4; haltX = -4; speedF = 0;
         stopState = 'dwell'; stopTimer = 6.5;
-        bellSound();
+        bellSound(); doorSlideSound(true);
         toast('前方到站：' + STATIONS[regionAt(dist + 40).biome] + ' · 短暂停靠');
         for (var bdi = 0; bdi < boarders.length; bdi++) {
           boarders[bdi].mesh.visible = true;
@@ -6742,7 +7077,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       if (stopTimer <= 0) {
         stopState = 'depart'; stopTimer = 3;
-        chimeSound();
+        chimeSound(); doorSlideSound(false);
         toast('车门关闭 · 列车出发');
       }
     } else if (stopState === 'depart') {
@@ -6890,7 +7225,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (!meteor.visible) {
         meteorState.timer -= dt;
         if (meteorState.timer <= 0) {
-          meteor.visible = true; meteorState.age = 0;
+          meteor.visible = true; meteorState.age = 0; meteorWhooshSound();
           meteorState.from.set(rand(-150, 150), rand(120, 200), rand(-260, -160));
           meteorState.dir.set(rand(-0.7, -0.3), rand(-0.5, -0.25), rand(-0.1, 0.1)).normalize();
         }
