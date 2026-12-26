@@ -5508,17 +5508,39 @@ const view = {
 };
 const EL_MIN = 0.10, EL_MAX = 1.35, D_MIN = 4.5, D_MAX = 16;
 
+function orbitDriftAt(time, idle) {
+  const k = smoothstep(2.5, 6, idle);
+  return {
+    k,
+    az: Math.sin(time * 0.11) * 0.10 * k,
+    el: Math.sin(time * 0.07 + 1.3) * 0.025 * k,
+  };
+}
+// 指针按下/滚轮/键盘介入时：把当前环绕偏移并入相机基准，再归零 idle，
+// 这样停止环绕的瞬间相机角度保持不变（不跳回基准角）。
+function stopOrbitHere() {
+  if (!REDUCED && !COVER && !helpOpen && view.idle > 0) {
+    const d = orbitDriftAt(simTime, view.idle);
+    if (d.k > 0) {
+      const az = view.az + d.az;
+      const el = clamp(view.el + d.el, EL_MIN, EL_MAX);
+      view.az = view.tAz = az;
+      view.el = view.tEl = el;
+    }
+  }
+  view.idle = 0;
+}
 function updateCamera(dt, time) {
   view.az = damp(view.az, view.tAz, 9, dt);
   view.el = damp(view.el, view.tEl, 9, dt);
   view.dist = damp(view.dist, view.tDist, 7, dt);
   let az = view.az, el = view.el;
-  if (!REDUCED && !COVER && !helpOpen) {
-    // 无人操作时镜头缓缓游移；看玩法说明时让小院安静下来
+  if (!REDUCED && !COVER && !helpOpen && pointers.size === 0) {
+    // 无人操作时镜头缓缓游移；看玩法说明或手指按住时让小院安静下来
     view.idle += dt;
-    const k = smoothstep(2.5, 6, view.idle);
-    az += Math.sin(time * 0.11) * 0.10 * k;
-    el += Math.sin(time * 0.07 + 1.3) * 0.025 * k;
+    const d = orbitDriftAt(time, view.idle);
+    az += d.az;
+    el += d.el;
   }
   const ce = Math.cos(el);
   camera.position.set(
@@ -5755,29 +5777,33 @@ function carveStroke(a, b) {
 }
 
 let carveMode = false, throwMode = false, paused = false;
-let panelDismissTap = false; // 点画面空白收面板时，吞掉这一下场景点击
 const pointers = new Map();
 let tapStart = null, carveLast = null, pinchDist = 0;
 let lastPointerUp = { x: 0, y: 0, t: -1e9 };
+// 手势：pending=按下未判定 / drag=拖视角 / carve=立即拖出的划雪 / pinch=双指
+let gesture = null, carveOrigin = null;
+const TAP_SLOP = 10, DRAG_SLOP = 14, LONG_PRESS_MS = 280;
 
 canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有可捕获的指针 */ }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvas.classList.add('dragging');
   canvas.classList.remove('hot');
-  view.idle = 0;
   if (pointers.size === 1) {
-    tapStart = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: false, suppressed: panelDismissTap };
-    panelDismissTap = false;
-    if (carveMode) {
-      const p = pickSnow(e.clientX, e.clientY);
-      if (p) { carveAt(p); carveLast = p; }
-    }
+    // 环绕中按下：立刻把当前偏移并入基准并停掉环绕，相机角度保持不变
+    stopOrbitHere();
+    gesture = 'pending';
+    // 用处理时刻而非事件生成时刻计时：首帧/主线程卡顿不会把轻点误判成长按
+    tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+    carveLast = null;
+    carveOrigin = carveMode ? pickSnow(e.clientX, e.clientY) : null;
   } else {
+    // 第二指落下：取消本次点击/落点划雪，转入双指环视与缩放
+    gesture = 'pinch';
     const [a, b] = [...pointers.values()];
     pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-    tapStart = null;
-    carveLast = null;
+    tapStart = null; carveLast = null; carveOrigin = null;
+    view.idle = 0;
   }
 });
 
@@ -5791,17 +5817,40 @@ canvas.addEventListener('pointermove', (e) => {
   p.x = e.clientX; p.y = e.clientY;
   view.idle = 0;
   if (pointers.size === 1) {
-    const moveLimit = e.pointerType === 'touch' ? 9 : 7;
-    if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > moveLimit) tapStart.moved = true;
-    if (carveMode) {
-      const hit = pickSnow(e.clientX, e.clientY);
-      if (hit) {
-        if (carveLast) carveStroke(carveLast, hit);
-        carveLast = hit;
+    if (gesture === 'pending' && tapStart) {
+      const dist = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+      const dur = performance.now() - tapStart.t;
+      if (dur >= LONG_PRESS_MS) {
+        // 长按达到阈值：进入拖动视角；此后松开不触发点击 / 投掷 / 落点划雪
+        gesture = 'drag';
+        carveLast = null;
+        view.tAz -= (e.clientX - tapStart.x) * 0.0052;
+        view.tEl = clamp(view.tEl + (e.clientY - tapStart.y) * 0.0042, EL_MIN, EL_MAX);
+      } else if (dist > DRAG_SLOP) {
+        if (carveMode) {
+          // 未长按、直接明显拖动：保留指尖划雪拖出雪沟
+          gesture = 'carve';
+          const hit = pickSnow(e.clientX, e.clientY);
+          if (hit) {
+            if (carveOrigin) carveStroke(carveOrigin, hit); else carveAt(hit);
+            carveLast = hit;
+          }
+        } else {
+          gesture = 'drag';
+          view.tAz -= (e.clientX - tapStart.x) * 0.0052;
+          view.tEl = clamp(view.tEl + (e.clientY - tapStart.y) * 0.0042, EL_MIN, EL_MAX);
+        }
       }
-    } else {
+      // 阈值内的小位移：不转相机也不触发动作，留到 pointerup 判定轻点
+    } else if (gesture === 'drag') {
       view.tAz -= dx * 0.0052;
       view.tEl = clamp(view.tEl + dy * 0.0042, EL_MIN, EL_MAX);
+    } else if (gesture === 'carve') {
+      const hit = pickSnow(e.clientX, e.clientY);
+      if (hit) {
+        if (carveLast) carveStroke(carveLast, hit); else carveAt(hit);
+        carveLast = hit;
+      }
     }
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
@@ -5815,23 +5864,34 @@ canvas.addEventListener('pointermove', (e) => {
 
 function pointerEnd(e) {
   if (!pointers.has(e.pointerId)) return;
+  const single = pointers.size === 1;
+  const g = gesture;
   pointers.delete(e.pointerId);
   if (pointers.size === 0) canvas.classList.remove('dragging');
   if (e.type === 'pointerup') {
-    const wasTap = tapStart && !tapStart.moved && !tapStart.suppressed && !carveMode;
-    if (wasTap && e.timeStamp - tapStart.t <= 500) {
-      // 记下已由 pointerup 处理的轻点，供随后的 click 兜底去重
-      lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
-      handleSceneClick(e.clientX, e.clientY);
-    } else if (!wasTap) {
-      // 拖动 / 划雪 / 被吞掉的那一下：记下来，让随后的 click 不再被当成轻点
-      lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
+    if (single && g === 'pending' && tapStart) {
+      const dur = performance.now() - tapStart.t;
+      const dist = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+      if (dur < LONG_PRESS_MS && dist <= TAP_SLOP) {
+        if (carveMode) {
+          const p = pickSnow(e.clientX, e.clientY);
+          if (p) carveAt(p);
+        } else {
+          handleSceneClick(e.clientX, e.clientY);
+        }
+      }
     }
-    // 轻点但事件间隔超时（设备卡顿）：不在这里吞掉，留给随后的 click 兜底
+    // 任何抬起都记录，供随后补发的 click 兜底去重（长按 / 拖动 / 划雪也都不得触发点击）
+    lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
   }
-  tapStart = null;
-  carveLast = null;
-  pinchDist = 0;
+  if (pointers.size === 0) {
+    gesture = null; tapStart = null; carveLast = null; carveOrigin = null; pinchDist = 0;
+    view.idle = 0;
+  } else if (pointers.size === 1) {
+    // 双指抬起一指后：剩余手指继续拖动，不回落成点击
+    gesture = carveMode ? 'carve' : 'drag';
+    tapStart = null; carveLast = null; carveOrigin = null; pinchDist = 0;
+  }
   if (e.type === 'pointerup' && e.pointerType !== 'touch') updateHover(e.clientX, e.clientY);
 }
 canvas.addEventListener('pointerup', pointerEnd);
@@ -5839,27 +5899,31 @@ canvas.addEventListener('pointercancel', pointerEnd);
 // 兜底：部分环境（辅助技术、触屏合成点击）只补发 click 而没有 pointerup，避免轻点被吞
 canvas.addEventListener('click', (e) => {
   if (e.timeStamp - lastPointerUp.t <= 600 && Math.hypot(e.clientX - lastPointerUp.x, e.clientY - lastPointerUp.y) <= 12) return;
-  if (e.detail === 0 || carveMode) return;
-  if (panelDismissTap) { panelDismissTap = false; return; }
-  if (panelEl.classList.contains('open')) { setMenu(false); return; }
+  if (e.detail === 0) return;
+  if (carveMode) {
+    const p = pickSnow(e.clientX, e.clientY);
+    if (p) carveAt(p);
+    return;
+  }
   handleSceneClick(e.clientX, e.clientY);
 });
 canvas.addEventListener('pointerleave', () => canvas.classList.remove('hot'));
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  stopOrbitHere();
   view.tDist = clamp(view.tDist * Math.exp(e.deltaY * 0.0011), D_MIN, D_MAX);
-  view.idle = 0;
 }, { passive: false });
 canvas.addEventListener('keydown', (e) => {
   const k = e.key;
+  const nav = k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown' || k === '+' || k === '=' || k === '-' || k === '_';
+  if (!nav) return;
+  stopOrbitHere();
   if (k === 'ArrowLeft') view.tAz += 0.08;
   else if (k === 'ArrowRight') view.tAz -= 0.08;
   else if (k === 'ArrowUp') view.tEl = clamp(view.tEl + 0.05, EL_MIN, EL_MAX);
   else if (k === 'ArrowDown') view.tEl = clamp(view.tEl - 0.05, EL_MIN, EL_MAX);
   else if (k === '+' || k === '=') view.tDist = clamp(view.tDist * 0.9, D_MIN, D_MAX);
   else if (k === '-' || k === '_') view.tDist = clamp(view.tDist / 0.9, D_MIN, D_MAX);
-  else return;
-  view.idle = 0;
   e.preventDefault();
 });
 
@@ -6915,13 +6979,6 @@ if (helpDone) helpDone.addEventListener('click', () => setHelp(false));
 helpEl.addEventListener('click', (e) => {
   if (e.target === helpEl) setHelp(false);
 });
-// 点面板外收起面板；若点在画面上，吞掉这一次场景轻点
-document.addEventListener('pointerdown', (e) => {
-  if (!panelEl.classList.contains('open')) return;
-  if (panelEl.contains(e.target) || menuBtn.contains(e.target) || (e.target.closest && e.target.closest('#soundBtn'))) return;
-  setMenu(false);
-  if (e.target === canvas) panelDismissTap = true;
-}, true);
 document.addEventListener('keydown', (e) => {
   if (helpOpen && e.key === 'Tab') {
     const items = [...helpEl.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
@@ -7046,7 +7103,7 @@ buildSledPath();
 resetSled();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn, audio, sfxC };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, setCarve, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn, simTime: () => simTime, audio, sfxC };
 }
 
 if (COVER) {
