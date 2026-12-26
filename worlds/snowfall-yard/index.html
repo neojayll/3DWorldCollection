@@ -167,33 +167,14 @@
     transition: opacity .28s var(--ease-out), transform .28s var(--ease-out);
   }
   .status.show { opacity: 1; transform: translateY(0); }
-  .mode-tip {
-    display: inline-flex;
+  .dock-row {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0;
-    padding: 6px 14px;
-    font-size: 11px;
-    letter-spacing: 0.16em;
-    color: #ffe7d2;
-    border: 1px solid rgba(255, 179, 122, 0.62);
-    border-radius: 999px;
-    background: rgba(66, 32, 40, 0.72);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
-    box-shadow: 0 0 0 1px rgba(255, 179, 122, 0.12), 0 6px 24px rgba(20, 8, 26, 0.35);
+    justify-content: center;
+    gap: 9px;
+    max-width: calc(100vw - 24px);
+    flex-wrap: nowrap;
     pointer-events: none;
-    white-space: nowrap;
-  }
-  .mode-tip[hidden] { display: none; }
-  .mode-dot {
-    width: 7px;
-    height: 7px;
-    flex: none;
-    border-radius: 50%;
-    background: var(--warm);
-    box-shadow: 0 0 10px rgba(255, 179, 122, 0.9);
-    animation: breathe 1.8s ease-in-out infinite;
   }
   .panel {
     pointer-events: auto;
@@ -238,12 +219,39 @@
   .chip[aria-pressed="true"] { color: #241430; background: var(--warm); border-color: var(--warm); }
   .chip:disabled, .chip[aria-disabled="true"] { opacity: 0.52; cursor: default; background: rgba(40, 22, 38, 0.5); color: rgba(255, 233, 213, 0.8); }
   .chip:disabled:active { transform: none; }
-  .carve-exit { pointer-events: auto; border-color: rgba(255, 179, 122, 0.7); background: rgba(80, 38, 40, 0.85); color: #ffe9d5; }
-  .carve-exit[hidden] { display: none; }
+  .mode-exit {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-height: 40px;
+    padding: 9px 16px;
+    font: inherit;
+    font-size: 12px;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    color: #ffe9d5;
+    border: 1px solid rgba(255, 179, 122, 0.72);
+    border-radius: 999px;
+    background: rgba(80, 38, 40, 0.86);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    cursor: pointer;
+    transition: color .22s var(--ease-out), border-color .22s var(--ease-out), background .22s var(--ease-out), transform .22s var(--ease-out);
+  }
+  .mode-exit:hover { color: #fff5e9; border-color: rgba(255, 196, 150, 0.92); background: rgba(104, 48, 46, 0.92); }
+  .mode-exit:active { transform: scale(0.97); }
+  .mode-exit:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.75); outline-offset: 3px; }
+  .mode-exit[hidden] { display: none; }
   .menu-toggle {
     pointer-events: auto;
     display: inline-flex;
     align-items: center;
+    justify-content: center;
+    flex: none;
+    white-space: nowrap;
     gap: 9px;
     min-height: 40px;
     padding: 9px 18px;
@@ -430,7 +438,7 @@
     .back, .help-btn { min-height: 42px; padding: 8px 14px; }
     .chip { min-height: 44px; font-size: 12px; }
     .menu-toggle { min-height: 44px; }
-    .carve-exit { min-height: 44px; }
+    .mode-exit { min-height: 44px; }
     .help-close { width: 44px; height: 44px; }
     .help-done { min-height: 44px; }
   }
@@ -443,9 +451,10 @@
     .sound-btn { min-width: 0; padding: 8px 7px; }
     .chip { font-size: 12px; letter-spacing: 0.02em; padding: 7px 4px; }
     .status { font-size: 12px; letter-spacing: 0.04em; padding: 6px 12px; }
-    .mode-tip { font-size: 10px; letter-spacing: 0.1em; padding: 5px 12px; gap: 6px; }
     .dock { gap: 8px; }
+    .dock-row { gap: 8px; }
     .panel { padding: 10px; gap: 8px; border-radius: 16px; }
+    .mode-exit { min-height: 40px; padding: 8px 12px; font-size: 12px; letter-spacing: 0.04em; }
     .menu-toggle { min-height: 40px; padding: 8px 16px; font-size: 12px; letter-spacing: 0.12em; }
     .help-card { padding: 18px 16px 16px; border-radius: 18px; }
     .help-card h2 { font-size: 19px; }
@@ -458,9 +467,9 @@
     .panel { max-height: 54vh; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .hud, .hint, #boot .inner, .panel.open, .panel.closing, .mode-dot { animation: none !important; }
-    #scene, #boot, .status, .back, .help-btn, .chip, .menu-toggle, .caret, .help, .help-card, .help-done { transition: none !important; }
-    .chip:active, .menu-toggle:active, .help-done:active { transform: none !important; }
+    .hud, .hint, #boot .inner, .panel.open, .panel.closing { animation: none !important; }
+    #scene, #boot, .status, .back, .help-btn, .chip, .mode-exit, .menu-toggle, .caret, .help, .help-card, .help-done { transition: none !important; }
+    .chip:active, .mode-exit:active, .menu-toggle:active, .help-done:active { transform: none !important; }
   }
 </style>
 </head>
@@ -483,7 +492,6 @@
   </header>
 
   <div class="dock">
-    <p class="mode-tip" id="throwTip" hidden><span class="mode-dot" aria-hidden="true"></span>扔雪球模式 · 点击场景投掷</p>
     <p class="status" id="status" role="status" aria-live="polite"></p>
     <div class="panel" id="panel">
       <div class="group" role="group" aria-label="按钮互动">
@@ -500,8 +508,10 @@
         <button class="chip tool" type="button" id="resetBtn">铺平雪地</button>
       </div>
     </div>
-    <button class="chip carve-exit" type="button" id="carveExitBtn" hidden>划雪中 · 点按退出</button>
-    <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="panel">互动玩法<span class="caret" aria-hidden="true"></span></button>
+    <div class="dock-row">
+      <button class="mode-exit" type="button" id="modeExitBtn" hidden aria-label="退出当前模式">点按退出</button>
+      <button class="menu-toggle" type="button" id="menuBtn" aria-expanded="false" aria-controls="panel">互动玩法<span class="caret" aria-hidden="true"></span></button>
+    </div>
   </div>
 
   <div class="help" id="help" role="dialog" aria-modal="true" aria-labelledby="helpTitle" aria-hidden="true" hidden>
@@ -516,7 +526,7 @@
             <li><span class="help-k">屋顶</span><span class="help-v">整片积雪从屋面滑落，在檐下堆成雪堆，还会震落屋檐冰凌；砸松的残雪会陆续掉落，阵风会吹得更快</span></li>
             <li><span class="help-k">松树</span><span class="help-v">摇落枝头积雪，惊飞山雀，还会带下一根枯枝</span></li>
             <li><span class="help-k">火塘</span><span class="help-v">点起篝火，火边的雪慢慢化成水痕</span></li>
-            <li><span class="help-k">木屋 · 路灯</span><span class="help-v">熄灭或点亮窗灯与路灯；用雪球砸窗会打碎玻璃，一会儿会自动复原</span></li>
+            <li><span class="help-k">木屋 · 路灯</span><span class="help-v">熄灭或点亮窗灯与路灯；用雪球砸窗，打碎哪一格就破哪一格，能看见屋里的暖灯和陈设，一会儿会自动复原</span></li>
             <li><span class="help-k">雪坡</span><span class="help-v">右侧后方雪坡：点雪面滚大雪球，点坡上的红雪橇滑一趟</span></li>
             <li><span class="help-k">烟囱</span><span class="help-v">飘出一缕暖暖的炊烟</span></li>
             <li><span class="help-k">石头</span><span class="help-v">踢它一脚，石头蹦跳着滚开，留下雪痕</span></li>
@@ -538,8 +548,8 @@
         <section class="help-sec">
           <h3>工具与手势</h3>
           <ul class="help-list">
-            <li><span class="help-k">扔雪球</span><span class="help-v">打开后点场景任意处只会投掷雪球，物体点击互动暂时失效；再点一下恢复。打雪仗也需要先打开它；砸中不同物件各有反馈，覆雪处会留下凹坑</span></li>
-            <li><span class="help-k">指尖划雪</span><span class="help-v">在雪地上拖动，划出一道雪沟</span></li>
+            <li><span class="help-k">扔雪球</span><span class="help-v">打开后点场景任意处只会投掷雪球，物体点击互动暂时失效；再点一下工具或底部「扔雪球中 · 点按退出」提示条可退出。打雪仗也需要先打开它；砸中不同物件各有反馈，覆雪处会留下凹坑</span></li>
+            <li><span class="help-k">指尖划雪</span><span class="help-v">在雪地上拖动，划出一道雪沟；点底部「划雪中 · 点按退出」提示条或再点工具可退出</span></li>
             <li><span class="help-k">大雪</span><span class="help-v">切换大雪 / 小雪，风和雾也跟着变</span></li>
             <li><span class="help-k">暂停</span><span class="help-v">让小院停住，点物件可以继续</span></li>
             <li><span class="help-k">铺平雪地</span><span class="help-v">重新铺平雪面，收走雪人和篝火</span></li>
@@ -1355,6 +1365,23 @@ function prismGeometry(x0, x1, halfD, yBase, yApex) {
   return g;
 }
 
+// 带矩形窗洞的墙体（沿 +Z 挤出 depth；用于前墙 / 右墙的真实开洞）
+function extrudeWall(x0, y0, x1, y1, hole, depth) {
+  const s = new THREE.Shape();
+  s.moveTo(x0, y0); s.lineTo(x1, y0); s.lineTo(x1, y1); s.lineTo(x0, y1); s.closePath();
+  if (hole) {
+    const p = new THREE.Path();
+    p.moveTo(hole[0], hole[1]);
+    p.lineTo(hole[0], hole[3]);
+    p.lineTo(hole[2], hole[3]);
+    p.lineTo(hole[2], hole[1]);
+    p.closePath();
+    s.holes.push(p);
+  }
+  const g = new THREE.ExtrudeGeometry(s, { depth: depth, bevelEnabled: false, curveSegments: 1, steps: 1 });
+  return g;
+}
+
 // ---------- 场景搭建 ----------
 const canvas = document.getElementById('scene');
 const bootEl = document.getElementById('boot');
@@ -1645,14 +1672,21 @@ const ROOF = (function () {
   const stone = 0x5f5a6b, wood = 0x70493a, woodDark = 0x4a3027, roofC = 0x382e3e;
   const parts = [], roofParts = [];
   parts.push(box(W + 0.3, FH, D + 0.3, stone, 0, FH / 2 - 0.1, 0));
-  parts.push(box(W, WH, D, wood, 0, FH + WH / 2, 0));
+  // 木屋改为带真实窗洞的空心墙体：左墙 / 后墙用实心盒，前墙 / 右墙用带洞挤出墙（洞内即小房间）
+  const WT = 0.14;
+  parts.push(box(WT, WH, D, wood, -W / 2 + WT / 2, FH + WH / 2, 0));
+  parts.push(box(W - WT, WH, WT, wood, WT / 2, FH + WH / 2, -D / 2 + WT / 2));
+  parts.push(part(extrudeWall(-W / 2 + WT, FH, W / 2 - WT, FH + WH, [0.38, 1.24, 1.42, 2.07], WT), wood, 0, 0, D / 2 - WT));
+  parts.push(part(extrudeWall(-D / 2 + WT, FH, D / 2, FH + WH, [-0.39, 1.24, 0.59, 2.07], WT), wood, W / 2, 0, 0, 0, -Math.PI / 2, 0));
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) parts.push(box(0.2, WH + 0.05, 0.2, woodDark, sx * (W / 2 - 0.04), FH + WH / 2, sz * (D / 2 - 0.04)));
   }
   for (let i = -3; i <= 3; i++) {
     const x = i * 0.52 + 0.12;
-    if (x > -1.5 && x < -0.2) continue;
-    parts.push(box(0.06, WH, 0.05, woodDark, x, FH + WH / 2, D / 2 + 0.012));
+    const inDoor = x > -1.5 && x < -0.2;
+    if (inDoor) continue;
+    // 前墙竖向木条在窗洞范围内跳过，否则碎窗后木条会横在洞口
+    if (!(x > 0.35 && x < 1.45)) parts.push(box(0.06, WH, 0.05, woodDark, x, FH + WH / 2, D / 2 + 0.012));
     parts.push(box(0.06, WH, 0.05, woodDark, x, FH + WH / 2, -D / 2 - 0.012));
   }
   const gable = prismGeometry(-0.06, 0.06, D / 2, 0, RISE);
@@ -1712,13 +1746,6 @@ const ROOF = (function () {
   roofMesh.receiveShadow = true;
   cabin.add(roofMesh);
 
-  // 前后两块窗玻璃拆成独立网格，才能单独被雪球砸碎和复原
-  const paneFront = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.8, 0.04), paneMat);
-  paneFront.position.set(wx, wy, D / 2 + 0.02);
-  const paneSide = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.8, 0.9), paneMat);
-  paneSide.position.set(W / 2 + 0.02, wy, szw);
-  cabin.add(paneFront, paneSide);
-
   // 前坡的积雪：可以整块滑落
   const slabBase = new THREE.Vector3(0, yRidge - sinT * a + cosT * lift, cosT * a + sinT * lift);
   const slab = new THREE.Mesh(new THREE.BoxGeometry(W + 0.5, 0.2, snowLen), lumpMat);
@@ -1728,7 +1755,7 @@ const ROOF = (function () {
   slab.receiveShadow = true;
   cabin.add(slab);
 
-  return { TH, sinT, cosT, slab, slabBase, down: new THREE.Vector3(0, -sinT, cosT), normal: new THREE.Vector3(0, cosT, sinT), eave: cosT * (a + snowLen / 2), yRidge, width: W + 0.5, len: snowLen, paneFront, paneSide };
+  return { TH, sinT, cosT, slab, slabBase, down: new THREE.Vector3(0, -sinT, cosT), normal: new THREE.Vector3(0, cosT, sinT), eave: cosT * (a + snowLen / 2), yRidge, width: W + 0.5, len: snowLen };
 })();
 // 烟囱口的世界坐标（小屋局部坐标 (-1.25, yRidge + 1.3, -0.75)）
 cabin.updateMatrixWorld(true);
@@ -1857,118 +1884,254 @@ const windowLight = new THREE.PointLight(0xffb873, 5, 7.5, 2);
 windowLight.position.set(0.9, 1.7, 2.4);
 cabin.add(windowLight);
 
-// ---- 可被雪球砸碎的窗玻璃（前窗 / 侧窗；碎片落地，22s 后自动复原，铺平雪地立即复原） ----
+// ---- 屋内小房间：真实窗洞后能看到暖色内墙与陈设（不再用深色面片假洞） ----
+const roomMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.9, metalness: 0, emissive: 0x4a2a18, emissiveIntensity: 0.28 });
+const roomLampMat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.55, metalness: 0.05, emissive: 0xffb060, emissiveIntensity: 1.8 });
+const roomLight = new THREE.PointLight(0xffb46e, 9, 5.5, 2);
+roomLight.position.set(0.3, 1.95, 0.15);
+cabin.add(roomLight);
+(function buildRoom() {
+  const parts = [], lampParts = [];
+  const plaster = 0xe4b688, plasterWarm = 0xd7a170, plasterDeep = 0xcf9768;
+  const floorC = 0x7c5438, floorSeam = 0x513220, beamC = 0x4a3024, woodMid = 0x8a5a3a, woodDark = 0x573826;
+  // 内墙 / 地面 / 顶棚（内净空 x -1.90..1.90, z -1.50..1.50, y 0.46..2.48）
+  parts.push(box(3.86, 2.08, 0.06, plaster, 0, 1.48, -1.53)); // 后墙
+  parts.push(box(0.06, 2.08, 3.00, plasterWarm, -1.93, 1.48, 0)); // 左墙
+  // 前墙内衬（留出前窗洞 x 0.38..1.42, y 1.24..2.07）
+  parts.push(box(2.28, 2.08, 0.06, plasterWarm, -0.76, 1.48, 1.53));
+  parts.push(box(0.48, 2.08, 0.06, plasterWarm, 1.66, 1.48, 1.53));
+  parts.push(box(1.04, 0.80, 0.06, plasterWarm, 0.90, 0.84, 1.53));
+  parts.push(box(1.04, 0.45, 0.06, plasterWarm, 0.90, 2.295, 1.53));
+  // 右墙内衬（留出侧窗洞 z -0.39..0.59, y 1.24..2.07）
+  parts.push(box(0.06, 2.08, 1.11, plasterDeep, 1.93, 1.48, -0.945));
+  parts.push(box(0.06, 2.08, 0.91, plasterDeep, 1.93, 1.48, 1.045));
+  parts.push(box(0.06, 0.80, 0.98, plasterDeep, 1.93, 0.84, 0.10));
+  parts.push(box(0.06, 0.45, 0.98, plasterDeep, 1.93, 2.295, 0.10));
+  // 木地板 + 板缝
+  parts.push(box(3.80, 0.06, 3.00, floorC, 0, 0.43, 0));
+  for (const x of [-1.2, -0.6, 0, 0.6, 1.2]) parts.push(box(0.018, 0.012, 2.98, floorSeam, x, 0.463, 0));
+  // 顶棚 + 横梁
+  parts.push(box(3.80, 0.06, 3.00, 0x6a4731, 0, 2.51, 0));
+  parts.push(box(3.80, 0.09, 0.10, beamC, 0, 2.43, -0.55));
+  parts.push(box(3.80, 0.09, 0.10, beamC, 0, 2.43, 0.65));
+  // 地垫
+  parts.push(box(1.50, 0.018, 1.0, 0x8f4438, 0.45, 0.479, -0.15));
+  parts.push(box(1.16, 0.02, 0.70, 0xc17952, 0.45, 0.483, -0.15));
+  parts.push(box(0.68, 0.022, 0.36, 0xe0a36a, 0.45, 0.486, -0.15));
+  // 左侧小桌（默认视角透过前窗能看到）
+  parts.push(box(0.92, 0.06, 0.50, woodMid, -0.05, 0.98, -1.18));
+  for (const lx of [-0.42, 0.32]) for (const lz of [-1.38, -0.98]) parts.push(box(0.07, 0.52, 0.07, woodDark, lx, 0.72, lz));
+  parts.push(box(0.78, 0.04, 0.36, 0x755036, -0.05, 0.74, -1.18));
+  // 水壶 + 杯子
+  parts.push(cyl(0.085, 0.115, 0.18, 8, 0xb86f45, -0.27, 1.10, -1.15));
+  parts.push(cone(0.075, 0.065, 8, 0x8f5230, -0.27, 1.225, -1.15));
+  parts.push(cyl(0.022, 0.036, 0.17, 6, 0xa96038, -0.385, 1.14, -1.12, 0, 0, -0.95));
+  parts.push(cyl(0.016, 0.016, 0.15, 6, 0x5c3a26, -0.145, 1.15, -1.15, 0, 0, 1.15));
+  parts.push(cyl(0.058, 0.045, 0.095, 8, 0xf0e2cc, 0.13, 1.058, -1.10));
+  parts.push(cyl(0.047, 0.047, 0.014, 8, 0x5a3322, 0.13, 1.109, -1.10));
+  parts.push(cyl(0.030, 0.030, 0.01, 8, 0xd9c4a6, 0.13, 1.118, -1.10));
+  // 后墙左侧小画（暖色天空 + 山 + 落日）
+  parts.push(box(0.74, 0.52, 0.045, 0x4a2d21, -0.10, 1.30, -1.485));
+  parts.push(box(0.62, 0.40, 0.02, 0xe8b481, -0.10, 1.30, -1.46));
+  parts.push(part(new THREE.ConeGeometry(0.20, 0.26, 3), 0x7a4e56, -0.24, 1.19, -1.448, 0, 0, 0, 1, 1, 0.06));
+  parts.push(part(new THREE.ConeGeometry(0.15, 0.19, 3), 0x9a5c4c, 0.00, 1.21, -1.448, 0, 0, 0, 1, 1, 0.06));
+  parts.push(cyl(0.06, 0.06, 0.024, 8, 0xffd28e, 0.06, 1.39, -1.447, Math.PI / 2, 0, 0));
+  // 右侧矮柜 + 花瓶 / 碗 / 书（正面贴近或默认视角都能看到陈设）
+  parts.push(box(0.82, 0.44, 0.36, 0x6e4a32, 0.94, 0.68, -1.30));
+  parts.push(box(0.90, 0.05, 0.42, woodMid, 0.94, 0.925, -1.30));
+  parts.push(box(0.68, 0.06, 0.02, 0x4b3022, 0.94, 0.80, -1.115));
+  parts.push(box(0.68, 0.06, 0.02, 0x4b3022, 0.94, 0.66, -1.115));
+  parts.push(cyl(0.075, 0.10, 0.22, 8, 0x5f7b92, 0.68, 1.065, -1.28));
+  parts.push(cyl(0.045, 0.06, 0.07, 8, 0x5f7b92, 0.68, 1.21, -1.28));
+  parts.push(cyl(0.14, 0.09, 0.07, 8, 0xd9b46a, 1.04, 0.985, -1.27));
+  parts.push(box(0.24, 0.055, 0.17, 0x8d4a44, 1.14, 0.975, -1.36));
+  parts.push(box(0.21, 0.05, 0.16, 0x51657a, 1.14, 1.028, -1.36));
+  // 后墙右侧小画
+  parts.push(box(0.72, 0.50, 0.045, 0x4a2d21, 0.94, 1.36, -1.485));
+  parts.push(box(0.60, 0.38, 0.02, 0xe3ac7c, 0.94, 1.36, -1.46));
+  parts.push(part(new THREE.ConeGeometry(0.19, 0.25, 3), 0x6f628a, 0.82, 1.27, -1.448, 0, 0, 0, 1, 1, 0.06));
+  parts.push(part(new THREE.ConeGeometry(0.14, 0.18, 3), 0x9a6a5c, 1.06, 1.29, -1.448, 0, 0, 0, 1, 1, 0.06));
+  parts.push(cyl(0.058, 0.058, 0.024, 8, 0xffd28e, 1.12, 1.44, -1.447, Math.PI / 2, 0, 0));
+  // 左墙小画（侧窗望进来正对画面）
+  parts.push(box(0.045, 0.54, 0.76, 0x4a2d21, -1.875, 1.55, 0.62));
+  parts.push(box(0.02, 0.42, 0.64, 0xd9a97a, -1.85, 1.55, 0.62));
+  parts.push(part(new THREE.ConeGeometry(0.17, 0.23, 3), 0x6f628a, -1.838, 1.45, 0.50, 0, Math.PI / 2, 0, 1, 1, 0.06));
+  parts.push(part(new THREE.ConeGeometry(0.13, 0.17, 3), 0x9a5c4c, -1.838, 1.47, 0.73, 0, Math.PI / 2, 0, 1, 1, 0.06));
+  parts.push(cyl(0.05, 0.05, 0.022, 8, 0xffd28e, -1.837, 1.66, 0.75, 0, 0, Math.PI / 2));
+  // 左墙矮柜 + 碗与书（侧窗下部可见）
+  parts.push(box(0.46, 0.42, 0.90, 0x6e4a32, -1.62, 0.67, 0.45));
+  parts.push(box(0.52, 0.05, 0.98, woodMid, -1.62, 0.90, 0.45));
+  parts.push(box(0.02, 0.07, 0.68, 0x4b3022, -1.385, 0.72, 0.45));
+  parts.push(cyl(0.13, 0.085, 0.075, 8, 0xd9b46a, -1.58, 0.963, 0.62));
+  parts.push(box(0.22, 0.055, 0.16, 0x8d4a44, -1.58, 0.955, 0.32));
+  parts.push(box(0.2, 0.05, 0.15, 0x51657a, -1.58, 1.008, 0.33));
+  // 绿植（左墙前沿，侧窗右下格可见）
+  parts.push(cyl(0.15, 0.11, 0.24, 8, 0xa85a3c, -1.12, 0.58, 0.42));
+  parts.push(cyl(0.13, 0.13, 0.025, 8, 0x4a3324, -1.12, 0.71, 0.42));
+  parts.push(cone(0.16, 0.5, 6, 0x4d7a4a, -1.12, 0.98, 0.42));
+  parts.push(cone(0.12, 0.42, 6, 0x5d8a55, -1.22, 0.92, 0.35, 0, 0, 0.28));
+  parts.push(cone(0.12, 0.4, 6, 0x467044, -1.01, 0.94, 0.50, 0, 0, -0.28));
+  // 吊灯（灯罩与灯泡用可发光的独立材质）
+  parts.push(cyl(0.012, 0.012, 0.65, 5, 0x2f2622, 0.55, 2.155, -0.05));
+  lampParts.push(cone(0.2, 0.18, 8, 0xf2b974, 0.55, 1.74, -0.05));
+  lampParts.push(part(new THREE.SphereGeometry(0.055, 8, 6), 0xfff0c8, 0.55, 1.635, -0.05));
+  const roomMesh = new THREE.Mesh(mergeParts(parts), roomMat);
+  roomMesh.receiveShadow = true;
+  cabin.add(roomMesh);
+  const lampMesh = new THREE.Mesh(mergeParts(lampParts), roomLampMat);
+  cabin.add(lampMesh);
+})();
+
+// ---- 可被雪球砸碎的窗玻璃：前窗 / 侧窗各 4 格，每格独立破碎 / 碎片 / 22s 复原 ----
 const glassMat = new THREE.MeshStandardMaterial({ color: 0xd6edf8, roughness: 0.1, metalness: 0.15, transparent: true, opacity: 0.88, flatShading: true });
 const shardGeo = new THREE.TetrahedronGeometry(0.055, 0);
-const holeMat = new THREE.MeshBasicMaterial({ color: 0x130f1c, side: THREE.DoubleSide });
+const paneRemnantMat = new THREE.MeshStandardMaterial({ color: 0xcfe7f4, roughness: 0.18, metalness: 0.08, flatShading: true, transparent: true, opacity: 0.72 });
 const shards = [];
-function makeBrokenPane(w, h, seed) {
+const windowPanes = [];
+const windows = {
+  front: { id: 'front', cx: 0.9, cy: 1.65, cz: 1.72, ix: 0, iz: 1, panes: [] },
+  side: { id: 'side', cx: 2.12, cy: 1.65, cz: 0.1, ix: 1, iz: 0, panes: [] },
+};
+function makePaneRemnants(pane) {
   const g = new THREE.Group();
-  g.visible = false;
-  g.add(new THREE.Mesh(new THREE.PlaneGeometry(w, h), holeMat));
+  g.position.set(pane.x, pane.y, pane.z);
+  if (pane.win === 'side') g.rotation.y = Math.PI / 2;
+  let seed = 17;
+  for (let i = 0; i < pane.id.length; i++) seed = (seed * 31 + pane.id.charCodeAt(i)) >>> 0;
   const rnd = mulberry32(seed);
-  for (let i = 0; i < 7; i++) {
-    const m = new THREE.Mesh(shardGeo, glassMat);
-    const edge = i % 4, t = rnd() * 1.72 - 0.86;
-    let px, py;
-    if (edge === 0) { px = t * w * 0.5; py = h * 0.45; }
-    else if (edge === 1) { px = t * w * 0.5; py = -h * 0.45; }
-    else if (edge === 2) { px = -w * 0.46; py = t * h * 0.5; }
-    else { px = w * 0.46; py = t * h * 0.5; }
-    m.position.set(px, py, 0.014);
-    m.scale.set(0.5 + rnd() * 0.5, 0.5 + rnd() * 0.55, 0.25);
+  for (let i = 0; i < 5; i++) {
+    const m = new THREE.Mesh(shardGeo, paneRemnantMat);
+    const edge = i % 4, t = rnd() * 1.6 - 0.8;
+    if (edge === 0) m.position.set(t * pane.w * 0.5, pane.h * 0.44, 0.014);
+    else if (edge === 1) m.position.set(t * pane.w * 0.5, -pane.h * 0.44, 0.014);
+    else if (edge === 2) m.position.set(-pane.w * 0.45, t * pane.h * 0.5, 0.014);
+    else m.position.set(pane.w * 0.45, t * pane.h * 0.5, 0.014);
+    m.scale.set(0.35 + rnd() * 0.32, 0.35 + rnd() * 0.35, 0.2);
     m.rotation.z = rnd() * TAU;
     g.add(m);
   }
+  g.visible = false;
+  cabin.add(g);
   return g;
 }
-const winFrontBroken = makeBrokenPane(1.0, 0.8, 31);
-winFrontBroken.position.set(0.9, 1.65, 1.746);
-cabin.add(winFrontBroken);
-const winSideBroken = makeBrokenPane(0.9, 0.8, 47);
-winSideBroken.position.set(2.146, 1.65, 0.1);
-winSideBroken.rotation.y = Math.PI / 2;
-cabin.add(winSideBroken);
-const windows = {
-  front: { id: 'front', broken: false, t: 0, restoreT: 0, pane: ROOF.paneFront, brokenGroup: winFrontBroken, cx: 0.9, cy: 1.65, cz: 1.746, ix: 0, iz: 1 },
-  side: { id: 'side', broken: false, t: 0, restoreT: 0, pane: ROOF.paneSide, brokenGroup: winSideBroken, cx: 2.146, cy: 1.65, cz: 0.1, ix: 1, iz: 0 },
-};
+for (const win of ['front', 'side']) {
+  const w = windows[win];
+  const ww = win === 'front' ? 0.475 : 0.425, hh = 0.375;
+  const dx = win === 'front' ? 0.2625 : 0.2375, dy = 0.2125;
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 2; col++) {
+      const cxp = w.cx + (win === 'front' ? (col ? dx : -dx) : 0);
+      const czp = win === 'side' ? w.cz + (col ? dx : -dx) : w.cz;
+      const cyp = w.cy + (row ? dy : -dy);
+      const mesh = new THREE.Mesh(win === 'front' ? new THREE.BoxGeometry(ww, hh, 0.04) : new THREE.BoxGeometry(0.04, hh, ww), paneMat);
+      mesh.position.set(cxp, cyp, czp);
+      cabin.add(mesh);
+      const pane = { id: win + '-' + row + '-' + col, win, col, row, x: cxp, y: cyp, z: czp, w: ww, h: hh, ix: w.ix, iz: w.iz, mesh, remnants: null, broken: false, t: 0, restoreT: 0 };
+      pane.remnants = makePaneRemnants(pane);
+      w.panes.push(pane);
+      windowPanes.push(pane);
+    }
+  }
+}
+function nearestPane(win, lx, ly, lz) {
+  const panes = windows[win].panes;
+  const u = win === 'front' ? lx : lz;
+  let best = panes[0], bd = Infinity;
+  for (const p of panes) {
+    const du = u - (win === 'front' ? p.x : p.z), dv = ly - p.y;
+    const d = du * du + dv * dv;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
+}
+function paneWorldAt(pane, out) { out.set(pane.x, pane.y, pane.z); return cabin.localToWorld(out); }
 function applyWindowGlow() {
-  const k = (windows.front.broken ? 0 : 1) + (windows.side.broken ? 0 : 1);
-  paneMat.emissiveIntensity = lightsOn ? 2.3 : 0.06;
+  let intact = 0, fIntact = 0, sIntact = 0;
+  for (const p of windows.front.panes) if (!p.broken) { intact++; fIntact++; }
+  for (const p of windows.side.panes) if (!p.broken) { intact++; sIntact++; }
+  const ratio = intact / windowPanes.length; // 8 格为满，0 格最低
+  paneMat.emissiveIntensity = lightsOn ? 2.3 * (0.3 + 0.7 * ratio) : 0.07;
   paneMat.color.setHex(lightsOn ? 0xffd9a0 : 0x2f2738);
-  windowLight.intensity = lightsOn ? 5 * (0.35 + 0.325 * k) : 0;
-  if (warmGlows[0]) warmGlows[0].s.material.opacity = lightsOn ? warmGlows[0].o * (windows.front.broken ? 0.15 : 1) : 0;
-  if (warmGlows[1]) warmGlows[1].s.material.opacity = lightsOn ? warmGlows[1].o * (windows.side.broken ? 0.15 : 1) : 0;
+  windowLight.intensity = lightsOn ? 5 * (0.3 + 0.7 * ratio) : 0;
+  roomLight.intensity = lightsOn ? 9.0 : 0.42;
+  roomMat.emissiveIntensity = lightsOn ? 0.34 : 0.28;
+  roomLampMat.emissiveIntensity = lightsOn ? 1.8 : 0.08;
+  if (warmGlows[0]) warmGlows[0].s.material.opacity = lightsOn ? warmGlows[0].o * (0.25 + 0.75 * fIntact / 4) : 0;
+  if (warmGlows[1]) warmGlows[1].s.material.opacity = lightsOn ? warmGlows[1].o * (0.25 + 0.75 * sIntact / 4) : 0;
   renderer.toneMappingExposure = lightsOn ? 1.0 : 0.9;
 }
-function breakWindow(w, b) {
+function breakWindow(pane, b) {
   const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
-  const wp = new THREE.Vector3(w.cx, w.cy, w.cz); cabin.localToWorld(wp);
-  const wn = new THREE.Vector3(w.ix * c + w.iz * s, 0, -w.ix * s + w.iz * c);
-  if (w.broken) {
-    spray(wp.x, wp.y, wp.z, 12, wn.x * 0.5, 0.4, wn.z * 0.5, 1.2, 0.045, 0.8, 0, 2e-5);
-    spray(wp.x, wp.y, wp.z, 5, 0, 0.4, 0, 0.8, 0.1, 1.0, 3, 0);
+  const wp = paneWorldAt(pane, new THREE.Vector3());
+  const nx = pane.ix * c + pane.iz * s, nz = -pane.ix * s + pane.iz * c;
+  const tx = pane.win === 'front' ? c : s, tz = pane.win === 'front' ? -s : c;
+  if (pane.broken) {
+    spray(wp.x, wp.y, wp.z, 8, nx * 0.5, 0.4, nz * 0.5, 1.0, 0.04, 0.75, 0, 2e-5);
+    spray(wp.x, wp.y, wp.z, 4, 0, 0.4, 0, 0.8, 0.1, 1.0, 3, 0);
     audio.sfx('impact_glass_broken', { x: wp.x, y: wp.y, z: wp.z }, { gain: 0.85 });
     if (!b.wild) setStatus('雪球穿过破窗洞飞进屋里，又“啪”地弹了出来。', 3.2);
     return;
   }
-  w.broken = true; w.t = 0; w.restoreT = 22;
-  w.pane.visible = false;
-  w.brokenGroup.visible = true;
-  const n = REDUCED ? 6 : 12;
+  pane.broken = true; pane.t = 0; pane.restoreT = 22;
+  pane.mesh.visible = false;
+  pane.remnants.visible = true;
+  const n = REDUCED ? 3 : 6;
   for (let i = 0; i < n; i++) {
     const mesh = new THREE.Mesh(shardGeo, glassMat);
-    const r = rr(0.7, 1.35);
+    const r = rr(0.62, 1.15);
     mesh.scale.set(r, r * rr(0.55, 1.05), r * 0.32);
-    mesh.position.set(wp.x + (w.ix ? rr(-0.02, 0.02) : rr(-0.34, 0.34)), wp.y + rr(-0.3, 0.3), wp.z + (w.ix ? rr(-0.34, 0.34) : rr(-0.02, 0.02)));
+    const lp = new THREE.Vector3(
+      pane.x + (pane.win === 'front' ? rr(-pane.w * 0.42, pane.w * 0.42) : 0) + pane.ix * 0.02,
+      pane.y + rr(-pane.h * 0.42, pane.h * 0.42),
+      pane.z + (pane.win === 'side' ? rr(-pane.w * 0.42, pane.w * 0.42) : 0) + pane.iz * 0.02
+    );
+    cabin.localToWorld(lp);
+    mesh.position.copy(lp);
     mesh.rotation.set(rand() * TAU, rand() * TAU, rand() * TAU);
     scene.add(mesh);
-    const out = rr(0.8, 2.2);
-    shards.push({ mesh, win: w, x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, vx: wn.x * out + rr(-0.6, 0.6), vy: rr(0.4, 1.9), vz: wn.z * out + rr(-0.6, 0.6), sx: rr(-7, 7), sz: rr(-7, 7), age: 0, laid: false, life: 4.5 });
+    const out = rr(0.8, 2.1);
+    shards.push({ mesh, pane, win: pane.win, x: lp.x, y: lp.y, z: lp.z, vx: nx * out + tx * rr(-0.85, 0.85) + rr(-0.3, 0.3), vy: rr(0.4, 1.8), vz: nz * out + tz * rr(-0.85, 0.85) + rr(-0.3, 0.3), sx: rr(-7, 7), sz: rr(-7, 7), age: 0, laid: false, life: 4.5 });
   }
-  spray(wp.x, wp.y, wp.z, 24, wn.x * 1.2, 0.5, wn.z * 1.2, 1.8, 0.045, 0.85, 0, 3e-5);
-  spray(wp.x, wp.y, wp.z, 8, wn.x * 0.8, 0.8, wn.z * 0.8, 1.2, 0.055, 0.9, 1, 2e-5, [0.75, 0.85, 0.94]);
-  spray(wp.x, wp.y, wp.z, 8, 0, 0.5, 0, 1.0, 0.14, 1.2, 3, 0);
+  spray(wp.x, wp.y, wp.z, 12, nx * 1.0, 0.5, nz * 1.0, 1.4, 0.042, 0.82, 0, 2.6e-5);
+  spray(wp.x, wp.y, wp.z, 5, nx * 0.7, 0.8, nz * 0.7, 1.0, 0.05, 0.88, 1, 1.8e-5, [0.75, 0.85, 0.94]);
+  spray(wp.x, wp.y, wp.z, 4, 0, 0.5, 0, 0.8, 0.12, 1.0, 3, 0);
   applyWindowGlow();
   audio.sfx('impact_glass', { x: wp.x, y: wp.y, z: wp.z }, { gain: 1 });
-  if (!b.wild) setStatus('哗啦一声，雪球砸碎了窗玻璃，雪沫和碎玻璃落了一地。', 4.2);
+  if (!b.wild) setStatus('哗啦一声，这一格窗玻璃碎了，能看见屋里的暖灯和陈设。', 4.2);
 }
-function restoreWindow(w, quiet) {
-  if (!w.broken) return;
-  w.broken = false; w.restoreT = 0;
-  w.pane.visible = true;
-  w.brokenGroup.visible = false;
+function restorePane(pane, quiet) {
+  if (!pane.broken) return;
+  pane.broken = false; pane.restoreT = 0;
+  pane.mesh.visible = true;
+  pane.remnants.visible = false;
   for (let i = shards.length - 1; i >= 0; i--) {
-    if (shards[i].win === w) { scene.remove(shards[i].mesh); shards.splice(i, 1); }
+    if (shards[i].pane === pane) { scene.remove(shards[i].mesh); shards.splice(i, 1); }
   }
   applyWindowGlow();
   if (!quiet) {
     const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
-    const wp = new THREE.Vector3(w.cx, w.cy, w.cz); cabin.localToWorld(wp);
-    const nx = w.ix * c + w.iz * s, nz = -w.ix * s + w.iz * c;
-    spray(wp.x, wp.y, wp.z, REDUCED ? 4 : 8, nx * 0.3, 0.5, nz * 0.3, 0.8, 0.035, 0.7, 4, 0, [1.5, 1.8, 2.1]);
+    const wp = paneWorldAt(pane, new THREE.Vector3());
+    const nx = pane.ix * c + pane.iz * s, nz = -pane.ix * s + pane.iz * c;
+    spray(wp.x, wp.y, wp.z, REDUCED ? 3 : 6, nx * 0.3, 0.5, nz * 0.3, 0.8, 0.035, 0.7, 4, 0, [1.5, 1.8, 2.1]);
     audio.sfx('window_restore', { x: wp.x, y: wp.y, z: wp.z }, { gain: 0.8 });
   }
 }
 function resetWindows() {
-  for (const k in windows) {
-    const w = windows[k];
-    w.broken = false; w.t = 0; w.restoreT = 0;
-    w.pane.visible = true;
-    w.brokenGroup.visible = false;
+  for (const p of windowPanes) {
+    p.broken = false; p.t = 0; p.restoreT = 0;
+    p.mesh.visible = true;
+    p.remnants.visible = false;
   }
   for (const sh of shards) scene.remove(sh.mesh);
   shards.length = 0;
   applyWindowGlow();
 }
 function updateWindows(dt) {
-  for (const k in windows) {
-    const w = windows[k];
-    if (!w.broken) continue;
-    w.t += dt;
-    w.restoreT -= dt;
-    if (w.restoreT <= 0) restoreWindow(w, false);
+  for (const p of windowPanes) {
+    if (!p.broken) continue;
+    p.t += dt;
+    p.restoreT -= dt;
+    if (p.restoreT <= 0) restorePane(p, false);
   }
   for (let i = shards.length - 1; i >= 0; i--) {
     const s = shards[i];
@@ -4040,12 +4203,12 @@ function probeObjects(x, y, z) {
         return snowy ? { kind: 'roofSnow', front, lx, ly, lz, x, y, z } : { kind: 'roofTile', lx, ly, lz, x, y, z };
       }
     }
-    // 前窗 / 侧窗玻璃
+    // 前窗 / 侧窗玻璃：按最近格处理（窗棂附近也不会弹回）
     if (lx > 0.38 && lx < 1.42 && ly > 1.24 && ly < 2.07 && lz > 1.56 && lz < 1.80) {
-      return { kind: 'window', win: 'front', lx, ly, lz, x, y, z };
+      return { kind: 'window', win: 'front', pane: nearestPane('front', lx, ly, lz), lx, ly, lz, x, y, z };
     }
     if (lx > 1.98 && lx < 2.18 && lz > -0.39 && lz < 0.59 && ly > 1.24 && ly < 2.07) {
-      return { kind: 'window', win: 'side', lx, ly, lz, x, y, z };
+      return { kind: 'window', win: 'side', pane: nearestPane('side', lx, ly, lz), lx, ly, lz, x, y, z };
     }
     // 墙体积雪：前后窗台 / 柴垛顶
     if (lx > 0.2 && lx < 1.6 && ly > 0.95 && ly < 1.24 && lz > 1.5 && lz < 2.12) {
@@ -4193,7 +4356,7 @@ function impactBall(b, hit) {
   }
 
   if (kind === 'window') {
-    breakWindow(windows[hit.win], b);
+    breakWindow(hit.pane, b);
     return;
   }
 
@@ -5283,6 +5446,7 @@ let heavy = false;
 let snowRate = 0.00022;
 const HEAVY_RATE = 0.0011;
 let lightsOn = true;
+applyWindowGlow();
 
 function applySnowIntensity() {
   if (heavy) {
@@ -6893,9 +7057,8 @@ function sfxC(lx, ly, lz) {
 
 // ---------- HUD ----------
 const throwBtn = document.getElementById('throwBtn');
-const throwTip = document.getElementById('throwTip');
 const carveBtn = document.getElementById('carveBtn');
-const carveExitBtn = document.getElementById('carveExitBtn');
+const modeExitBtn = document.getElementById('modeExitBtn');
 const pauseBtn = document.getElementById('pauseBtn');
 const resetBtn = document.getElementById('resetBtn');
 const menuBtn = document.getElementById('menuBtn');
@@ -6944,12 +7107,29 @@ function setHintText(txt) {
   if (hintDesk) hintDesk.textContent = txt || HINT_DESK;
   if (hintTouch) hintTouch.textContent = txt || HINT_TOUCH;
 }
+function syncModeExit() {
+  const mode = throwMode ? 'throw' : (carveMode ? 'carve' : '');
+  modeExitBtn.hidden = !mode;
+  if (mode === 'throw') {
+    modeExitBtn.textContent = '扔雪球中 · 点按退出';
+    modeExitBtn.setAttribute('aria-label', '退出扔雪球模式');
+    modeExitBtn.title = '退出扔雪球模式';
+  } else if (mode === 'carve') {
+    modeExitBtn.textContent = '划雪中 · 点按退出';
+    modeExitBtn.setAttribute('aria-label', '退出指尖划雪模式');
+    modeExitBtn.title = '退出指尖划雪模式';
+  } else {
+    modeExitBtn.textContent = '点按退出';
+    modeExitBtn.setAttribute('aria-label', '退出当前模式');
+    modeExitBtn.removeAttribute('title');
+  }
+}
 function setCarve(v) {
   if (v && throwMode) setThrow(false);
   carveMode = v;
   carveBtn.setAttribute('aria-pressed', String(v));
   canvas.classList.toggle('carving', v);
-  carveExitBtn.hidden = !v;
+  syncModeExit();
   setHintText(v ? '单指划雪 · 双指环视' : null);
   if (v) canvas.classList.remove('hot');
 }
@@ -6957,7 +7137,7 @@ function setThrow(v) {
   if (v && carveMode) setCarve(false);
   throwMode = v;
   throwBtn.setAttribute('aria-pressed', String(v));
-  throwTip.hidden = !v;
+  syncModeExit();
   canvas.classList.toggle('throwing', v);
   if (v) {
     canvas.classList.remove('hot');
@@ -7036,17 +7216,23 @@ throwBtn.addEventListener('click', () => {
   audio.sfx('ui_tick');
   setThrow(!throwMode);
   setStatus(throwMode
-    ? '扔雪球模式已打开：点场景只投掷雪球。'
+    ? '扔雪球模式已打开：点场景只投掷雪球；再点提示条可退出。'
     : '扔雪球模式已关闭：恢复点物件互动。', 3.2);
 });
 carveBtn.addEventListener('click', () => {
   audio.sfx('ui_tick');
   setCarve(!carveMode);
-  setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟。' : '轻点场景：点雪地只留浅印，点物件互动。', 3.2);
+  setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟；再点提示条可退出。' : '轻点场景：点雪地只留浅印，点物件互动。', 3.2);
 });
-carveExitBtn.addEventListener('click', () => {
-  setCarve(false);
-  setStatus('已退出划雪，可以拖镜头、点物件互动了。', 3);
+modeExitBtn.addEventListener('click', () => {
+  audio.sfx('ui_tick');
+  if (throwMode) {
+    setThrow(false);
+    setStatus('已退出扔雪球模式：点雪地只留浅印，点物件恢复互动。', 3);
+  } else if (carveMode) {
+    setCarve(false);
+    setStatus('已退出划雪，可以拖镜头、点物件互动了。', 3);
+  }
 });
 pauseBtn.addEventListener('click', () => {
   audio.sfx('ui_tick');
@@ -7238,7 +7424,7 @@ buildSledPath();
 resetSled();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, setCarve, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn, simTime: () => simTime, audio, sfxC };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, setCarve, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, windowPanes, nearestPane, paneWorldAt, breakWindow, restorePane, applyWindowGlow, windowLight, roomLight, roomMat, roomLampMat, paneMat, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isCarveMode: () => carveMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn, simTime: () => simTime, audio, sfxC };
 }
 
 if (COVER) {
