@@ -2749,13 +2749,24 @@ scene.add(fox.model.root);
 function startFox(opts) {
   if (fox.active) return false;
   let wps;
+  const intro = !!(opts && opts.intro);
   if (opts && opts.wps) {
     wps = opts.wps;
   } else {
-    const side = Math.floor(rand() * 4);
+    // 首次自动出场：从靠近镜头的林边走一条可见路线，方便一眼看到
+    const side = intro ? (rand() < 0.6 ? 0 : 1) : Math.floor(rand() * 4);
     wps = [edgePoint(side, 0.9)];
     const n = 2 + Math.floor(rand() * 2);
-    for (let i = 0; i < n; i++) wps.push(openPoint());
+    if (intro) {
+      for (let i = 0; i < 40 && wps.length < 1 + n; i++) {
+        const p = openPoint();
+        if (!frontOfCamera(p.x, p.z, 0.35, 4.0, 9.5)) continue;
+        let ok = true;
+        for (const q of wps) if (Math.hypot(p.x - q.x, p.z - q.z) < 1.8) { ok = false; break; }
+        if (ok) wps.push(p);
+      }
+    }
+    while (wps.length < 1 + n) wps.push(openPoint());
     wps.push(edgePoint((side + 1 + Math.floor(rand() * 3)) % 4, 0.9));
   }
   fox.wps = wps;
@@ -2769,8 +2780,8 @@ function startFox(opts) {
   fox.seed = rand() * 10;
   fox.scripted = !!(opts && opts.wps);
   fox.pounceWp = opts && opts.pounceWp !== undefined ? opts.pounceWp : -1;
-  fox.nextPause = rr(2.5, 5.5);
-  fox.nextPounce = rr(4.5, 8);
+  fox.nextPause = intro ? rr(4.5, 7) : rr(2.5, 5.5);
+  fox.nextPounce = intro ? rr(7, 11) : rr(4.5, 8);
   fox.x = wps[0].x;
   fox.z = wps[0].z;
   fox.heading = Math.atan2(wps[1].x - fox.x, wps[1].z - fox.z);
@@ -2782,6 +2793,8 @@ function startFox(opts) {
 function endFox() {
   fox.active = false;
   fox.model.root.visible = false;
+  // 狐狸离场后 8–14s 安排下一次自动出场（逃出/走回林边都一样）
+  foxNextAt = simTime + rr(8, 14);
 }
 
 function stampPaw(k) {
@@ -5355,10 +5368,13 @@ const EVENTS = {
 const EVENT_IDS = Object.keys(EVENTS);
 // 自动事件白名单：安静、低干扰的活动才自动演；屋顶滑雪与打雪仗只留给人来点
 const AUTO_IDS = ['fox', 'ball', 'clump', 'branch', 'gust', 'birds'];
-const EVENT_WEIGHT = { fox: 3, ball: 2, clump: 2, branch: 1, gust: 1, birds: 2 };
+// 狐狸走单独节奏（自动回归 + 首次出场优先），其余安静事件从这里随机
+const AUTO_POOL = ['ball', 'clump', 'branch', 'gust', 'birds'];
+const EVENT_WEIGHT = { ball: 2, clump: 2, branch: 1, gust: 1, birds: 2 };
 
 function manualGrace() {
   nextAuto = Math.max(nextAuto, simTime + 12);
+  foxNextAt = Math.max(foxNextAt, simTime + 12);
 }
 function triggerEvent(id, manual) {
   const ev = EVENTS[id];
@@ -5374,26 +5390,40 @@ function triggerEvent(id, manual) {
   return true;
 }
 
-let nextAuto = 6.0, autoCount = 0;
+let nextAuto = 6.0;
+let foxNextAt = 5.2, foxIntroShown = false;
 function autoEvents(time) {
+  // 1) 狐狸到点且院子安静时优先出场；首次自动出场附带明确提示与可见路线
+  if (!fox.active && time >= foxNextAt) {
+    let othersBusy = false;
+    for (const id of AUTO_POOL) if (EVENTS[id].busy()) { othersBusy = true; break; }
+    if (!othersBusy) {
+      const intro = !foxIntroShown;
+      if (startFox(intro ? { intro: true } : null)) {
+        if (intro) {
+          foxIntroShown = true;
+          setStatus('一只狐狸踩着雪从林边走进了院子，留下一串脚印。', 4.5);
+        }
+        nextAuto = Math.max(nextAuto, time + 6);
+        return;
+      }
+    }
+  }
+  // 2) 其它安静自动事件：一次只演一个，不与狐狸叠在一起
   if (time < nextAuto) return;
   nextAuto = time + rr(14, 24);
-  let busy = 0, total = 0;
-  for (const id of AUTO_IDS) {
+  let busy = fox.active ? 1 : 0, total = 0;
+  for (const id of AUTO_POOL) {
     if (EVENTS[id].busy()) busy++;
     else total += EVENT_WEIGHT[id];
   }
   if (busy >= 1 || total <= 0) return;
-  let id = autoCount === 0 ? 'fox' : null;
-  if (!id) {
-    let r = rand() * total;
-    for (const k of AUTO_IDS) {
-      if (EVENTS[k].busy()) continue;
-      r -= EVENT_WEIGHT[k];
-      if (r <= 0) { id = k; break; }
-    }
+  let id = null, r = rand() * total;
+  for (const k of AUTO_POOL) {
+    if (EVENTS[k].busy()) continue;
+    r -= EVENT_WEIGHT[k];
+    if (r <= 0) { id = k; break; }
   }
-  autoCount++;
   if (id) triggerEvent(id, false);
 }
 
@@ -5850,6 +5880,7 @@ function setHelp(open) {
     for (const el of inertEls) el.inert = true;
     setMenu(false);
     nextAuto = Math.max(nextAuto, simTime + 4);
+    foxNextAt = Math.max(foxNextAt, simTime + 4);
     helpEl.hidden = false;
     void helpEl.offsetWidth; // 让过渡从隐藏态起步
     helpEl.classList.add('open');
@@ -5906,6 +5937,8 @@ snowBtn.addEventListener('click', () => {
 function clearActiveEvents() {
   if (fox.active) endFox();
   fox.pounce = null;
+  foxNextAt = simTime + rr(5, 9);
+  foxIntroShown = false;
   if (ball.active) { ball.active = false; ball.mesh.visible = false; }
   for (const c of clumps) scene.remove(c.mesh);
   clumps.length = 0;
@@ -6085,7 +6118,7 @@ buildSledPath();
 resetSled();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
 }
 
 if (COVER) {
