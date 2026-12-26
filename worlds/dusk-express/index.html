@@ -2139,7 +2139,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     shader.uniforms.uTime = waveTimeU;
     shader.uniforms.uFoamGlow = riverFoamU;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\n' + BEND_FN + '\nuniform float uTime;\nuniform float uFoamGlow;\nattribute float aWave;\nvarying float vWaveH;\nvarying float vWaveA;')
+      .replace('#include <common>', '#include <common>\n' + BEND_FN + '\nuniform float uTime;\nuniform float uFoamGlow;\nattribute float aWave;\nvarying float vWaveH;\nvarying float vWaveA;\nvarying vec2 vFoamP;')
       .replace('#include <beginnormal_vertex>', [
         '#include <beginnormal_vertex>',
         'float wA1 = position.x * 0.3927 + uTime * 1.05;',
@@ -2151,17 +2151,48 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         'objectNormal = normalize(vec3(-wDx * 2.4, 1.0, -wDz * 2.4));',
         'vWaveH = wH; vWaveA = aWave;'
       ].join('\n'))
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += wH * aWave;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed.y += wH * aWave;\nvFoamP = (modelMatrix * vec4(transformed, 1.0)).xz;')
       .replace('#include <project_vertex>', BEND_PROJECT)
       .replace('#include <worldpos_vertex>', BEND_WORLDPOS);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform float uFoamGlow;\nvarying float vWaveH;\nvarying float vWaveA;')
+      .replace('#include <common>', [
+        '#include <common>',
+        'uniform float uFoamGlow;',
+        'uniform float uTime;',
+        'varying float vWaveH;',
+        'varying float vWaveA;',
+        'varying vec2 vFoamP;',
+        'float fHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
+        'float fNoise(vec2 p) {',
+        '  vec2 i = floor(p), f = fract(p);',
+        '  vec2 u = f * f * (3.0 - 2.0 * f);',
+        '  return mix(mix(fHash(i), fHash(i + vec2(1.0, 0.0)), u.x), mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), u.x), u.y);',
+        '}'
+      ].join('\n'))
+      .replace('#include <normal_fragment_maps>', [
+        '#include <normal_fragment_maps>',
+        // current carries foam slowly across the surface; anisotropic warp avoids round/grid blobs
+        'vec2 fP = vFoamP * vec2(1.0, 1.45) + vec2(uTime * 0.85, uTime * 0.32);',
+        'float fN1 = fNoise(fP * 0.085);',
+        'float fN2 = fNoise(fP * vec2(0.33, 0.51) + vec2(fN1 * 5.3, -fN1 * 4.1));',
+        'float fN3 = fNoise(fP * 1.45 + vec2(fN2 * 3.6, uTime * 0.25));',
+        'float fN4 = fNoise(fP * 2.9 - vec2(uTime * 0.3, fN1 * 5.0));',
+        'float ripX = fNoise(fP * 0.9 + vec2(13.1, 7.7)) - 0.5;',
+        'float ripZ = fNoise(fP * 0.9 + vec2(3.7, 29.2)) - 0.5;',
+        'normal = normalize(normal + vec3(ripX, 0.0, ripZ) * 0.22);'
+      ].join('\n'))
       .replace('#include <emissivemap_fragment>', [
         '#include <emissivemap_fragment>',
-        'float wFoam = smoothstep(0.72, 0.98, vWaveH) * smoothstep(0.2, 0.5, vWaveA);',
-        'float wGlow = 0.12 + 0.88 * uFoamGlow;',
-        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.85, 0.92, 1.0), wFoam * (0.06 + 0.26 * uFoamGlow));',
-        'totalEmissiveRadiance += vec3(0.6, 0.72, 0.95) * wFoam * 0.35 * wGlow;'
+        // foam gathers loosely near swells, but cluster coverage, ragged lacy edges and brightness are random
+        'float fCrest = smoothstep(0.0, 1.05, vWaveH + (fN1 - 0.5) * 1.35);',
+        'float fZone = smoothstep(0.36, 0.74, fN1);',
+        'float fPatch = smoothstep(0.52, 0.8, fN2 + (fCrest - 0.45) * 0.32 + (fN1 - 0.5) * 0.38);',
+        'float fLace = smoothstep(0.24, 0.66, fN3 * 0.7 + fN4 * 0.3);',
+        'float wFoam = fZone * fPatch * fLace * smoothstep(0.2, 0.5, vWaveA);',
+        'float wBright = 0.32 + 0.95 * fN4;',
+        'float wGlow = 0.1 + 0.9 * uFoamGlow;',
+        'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.93, 1.0), clamp(wFoam * (0.12 + 0.3 * uFoamGlow) * wBright, 0.0, 0.85));',
+        'totalEmissiveRadiance += vec3(0.58, 0.7, 0.95) * wFoam * 0.24 * wGlow * wBright;'
       ].join('\n'));
   };
   riverMat.customProgramCacheKey = function () { return 'wave-bend:' + riverMat.uuid; };
