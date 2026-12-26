@@ -1181,8 +1181,57 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   snowify(stoneMat, stoneSnowU, 'stone');
   // molten rock: unlit, so lava pools and the crater glow at any hour; the tint is
   // pulsed per frame from the eruption state
-  var lavaMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, side: THREE.DoubleSide });
+  var lavaT = { value: 0 };
+  var lavaTex = (function () {
+    var c = document.createElement('canvas'); c.width = 128; c.height = 256;
+    var x = c.getContext('2d');
+    x.fillStyle = '#8f2208'; x.fillRect(0, 0, 128, 256);
+    // molten bright streams running along the flow axis, wrapped top/bottom
+    for (var i = 0; i < 26; i++) {
+      var bx = rnd() * 128, bw = 4 + rnd() * 12;
+      for (var yy = -256; yy <= 256; yy += 256) {
+        x.strokeStyle = rnd() < 0.5 ? 'rgba(255,120,22,0.85)' : 'rgba(255,196,64,0.8)';
+        x.lineWidth = bw; x.lineCap = 'round';
+        x.beginPath();
+        for (var seg = 0; seg <= 16; seg++) {
+          var py = yy + seg * 16, px = bx + Math.sin(seg * 0.55 + i) * 7 + Math.sin(seg * 1.3 + i * 2) * 3;
+          if (seg === 0) x.moveTo(px, py); else x.lineTo(px, py);
+        }
+        x.stroke();
+      }
+    }
+    // dark cooling crust plates drifting on top of the melt
+    for (var k = 0; k < 64; k++) {
+      var cx0 = rnd() * 128, cy0 = rnd() * 256, cr0 = 3 + rnd() * 9;
+      for (var yy2 = -256; yy2 <= 256; yy2 += 256) {
+        x.fillStyle = rnd() < 0.6 ? 'rgba(42,12,8,0.9)' : 'rgba(66,18,10,0.85)';
+        x.beginPath(); x.ellipse(cx0, yy2 + cy0, cr0 * 0.8, cr0 * 1.35, rnd() * 0.8, 0, 6.283); x.fill();
+        x.strokeStyle = 'rgba(255,150,36,0.55)'; x.lineWidth = 1.4; x.stroke();
+      }
+    }
+    var tx = new THREE.CanvasTexture(c);
+    tx.colorSpace = THREE.SRGBColorSpace;
+    tx.wrapS = THREE.RepeatWrapping; tx.wrapT = THREE.RepeatWrapping;
+    return tx;
+  })();
+  var lavaMat = new THREE.MeshBasicMaterial({ map: lavaTex, vertexColors: true, fog: true, side: THREE.DoubleSide });
   bendify(lavaMat);
+  var lavaBendOBC = lavaMat.onBeforeCompile;
+  lavaMat.onBeforeCompile = function (shader) {
+    lavaBendOBC(shader);
+    shader.uniforms.uLavaT = lavaT;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uLavaT;')
+      .replace('#include <map_fragment>', [
+        'vec2 lUv = vMapUv;',
+        'float lWav = sin(lUv.y * 21.0 - uLavaT * 3.4 + lUv.x * 6.0) * 0.022 + sin(lUv.y * 9.0 - uLavaT * 1.9) * 0.018;',
+        'vec2 lSampleUv = vec2(lUv.x + lWav, lUv.y - uLavaT * 0.34);',
+        'vec4 lTexel = texture2D(map, lSampleUv);',
+        'float lSurge = 0.86 + 0.24 * sin(lUv.y * 26.0 - uLavaT * 4.6);',
+        'diffuseColor.rgb *= lTexel.rgb * lSurge;'
+      ].join('\n'));
+  };
+  lavaMat.customProgramCacheKey = function () { return 'bend-lava-flow'; };
   // Grass is its own material so blade tips can sway in the vertex shader; it
   // follows the same world bend as the tile it grows on. Blades are emitted in
   // both windings with upward normals, so they light like the meadow instead of
@@ -4372,13 +4421,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       for (var bj = 0; bj < bn2; bj++) {
         var bx2 = Math.cos(ba) * brr + rand(-1.3, 1.3), bz2 = Math.sin(ba) * brr + rand(-1.3, 1.3);
         var bh = rand(1.2, 3.2), brr2 = Math.hypot(bx2, bz2);
-        var by = volcSurfY(brr2) - 1.0;
+        var by = volcSurfY(brr2) - 1.85;
         parts.push(facetColors(cylY(0.34, 0.52, bh, bx2, by + bh / 2, bz2, 6), '#2c282e', '#443c44', function () { return rnd(); }));
       }
     }
     // crater bowl, mirrored so its faces look up into the vent
-    var bowl = new THREE.CylinderGeometry(VOLC_RT, 4.6, 4.6, 18, 1, true);
-    bowl.translate(0, VOLC_TOP - 2.3, 0);
+    var bowl = new THREE.CylinderGeometry(VOLC_RT + 0.32, 4.6, 4.6, 18, 1, true);
+    bowl.translate(0, VOLC_TOP - 2.35, 0);
     bowl.scale(-1, 1, 1);
     parts.push(facetColors(bowl, '#241c1e', '#3a2a26', function () { return rnd(); }));
     var mesh = new THREE.Mesh(mergeGeos(parts), stoneMat);
@@ -4387,28 +4436,59 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     mesh.customDepthMaterial = worldDepthMat;
     volcanoGroup.add(mesh);
 
-    // molten vent + streaks running down the flank
+    // molten vent pool (sunk slightly into the bowl floor, radius tucked inside wall)
     var lava = [];
-    var disc = new THREE.CircleGeometry(5.6, 14);
+    var disc = new THREE.CircleGeometry(5.5, 18);
     disc.rotateX(-Math.PI / 2);
-    disc.translate(0, VOLC_TOP - 3.4, 0);
-    lava.push(facetColors(disc, '#ff5a1a', '#ffc24a', function (cx, cy, cz) { return vhash(cx * 1.7, cz * 1.3); }));
+    disc.translate(0, VOLC_TOP - 3.55, 0);
+    lava.push(facetColors(disc, '#ffffff', '#fff4e0', function () { return 0.6; }));
+    // flank streams projected onto the ACTUAL jittered, faceted cone mesh by
+    // horizontal raycasts so every vertex hugs the rock (never buried or floating)
+    var coneRayMesh = new THREE.Mesh(cone);
+    coneRayMesh.updateMatrixWorld(true);
+    var rc = new THREE.Raycaster(), hitN = new THREE.Vector3(), radial = new THREE.Vector3(), tmpO = new THREE.Vector3();
     for (var si = 0; si < 4; si++) {
-      var ang = si * 1.57 + 0.4 + rnd() * 0.5, len = rand(12, 22), w = rand(0.9, 1.5), strip = [];
-      for (var s = 0; s < 6; s++) {
-        var t0 = s / 6, t1 = (s + 1) / 6;
-        var a0 = ang + Math.sin(t0 * 4 + si) * 0.08, a1 = ang + Math.sin(t1 * 4 + si) * 0.08;
-        var r0 = VOLC_RT + 0.4 + len * t0 + 1.1, r1 = VOLC_RT + 0.4 + len * t1 + 1.1;
-        var y0 = volcSurfY(r0 - 1.1) + 0.5, y1 = volcSurfY(r1 - 1.1) + 0.5;
-        var w0 = w * (1 - t0 * 0.6), w1 = w * (1 - t1 * 0.6);
-        var c0x = Math.cos(a0) * r0, c0z = Math.sin(a0) * r0, c1x = Math.cos(a1) * r1, c1z = Math.sin(a1) * r1;
-        var tx0 = -Math.sin(a0) * w0, tz0 = Math.cos(a0) * w0, tx1 = -Math.sin(a1) * w1, tz1 = Math.cos(a1) * w1;
-        strip.push(c0x - tx0, y0, c0z - tz0, c0x + tx0, y0, c0z + tz0, c1x + tx1, y1, c1z + tz1,
-          c0x - tx0, y0, c0z - tz0, c1x + tx1, y1, c1z + tz1, c1x - tx1, y1, c1z - tz1);
+      var ang = si * 1.57 + 0.4 + rnd() * 0.5, dropY = rand(15, 27), wHalf = rand(0.55, 0.95);
+      var ROWS = 30, COLS = 4, grid = [], uvG = [];
+      for (var ri = 0; ri <= ROWS; ri++) {
+        var t = ri / ROWS, yT = (VOLC_TOP - 0.3) - t * dropY;
+        var a = ang + Math.sin(t * 5.2 + si) * 0.075;
+        var radX = Math.cos(a), radZ = Math.sin(a), txX = -radZ, tzX = radX;
+        var wT = wHalf * (1 - t * 0.52), rowPts = [];
+        for (var ci = 0; ci <= COLS; ci++) {
+          var u = ci / COLS, off = (u * 2 - 1) * wT;
+          tmpO.set(radX * (VOLC_RB + 14) + txX * off, yT, radZ * (VOLC_RB + 14) + tzX * off);
+          radial.set(-radX, 0, -radZ);
+          rc.set(tmpO, radial);
+          var hits = rc.intersectObject(coneRayMesh, false);
+          var pt = hits.length ? hits[0].point.clone() : new THREE.Vector3(radX * 10, yT, radZ * 10);
+          if (hits.length && hits[0].face) {
+            hitN.copy(hits[0].face.normal);
+            if (hitN.dot(radial) > 0) hitN.negate(); // face normal pointing outward toward the ray
+            pt.addScaledVector(hitN, 0.24); // hitN now faces outward against the inward ray
+          } else {
+            pt.x += radX * 0.2; pt.z += radZ * 0.2;
+          }
+          rowPts.push(pt);
+          uvG.push(u, t * dropY * VOLC_SLOPE / 8.5);
+        }
+        grid.push(rowPts);
+      }
+      var posA = [], uvA = [];
+      function pushV(pt, u, v) { posA.push(pt.x, pt.y, pt.z); uvA.push(u, v); }
+      for (var r2 = 0; r2 < ROWS; r2++) {
+        for (var c2 = 0; c2 < COLS; c2++) {
+          var u0 = c2 / COLS, u1 = (c2 + 1) / COLS;
+          var v00 = (r2 / ROWS) * dropY * VOLC_SLOPE / 8.5, v01 = ((r2 + 1) / ROWS) * dropY * VOLC_SLOPE / 8.5;
+          var p00 = grid[r2][c2], p10 = grid[r2][c2 + 1], p01 = grid[r2 + 1][c2], p11 = grid[r2 + 1][c2 + 1];
+          pushV(p00, u0, v00); pushV(p10, u1, v00); pushV(p11, u1, v01);
+          pushV(p00, u0, v00); pushV(p11, u1, v01); pushV(p01, u0, v01);
+        }
       }
       var sg = new THREE.BufferGeometry();
-      sg.setAttribute('position', new THREE.Float32BufferAttribute(strip, 3));
-      lava.push(facetColors(sg, '#ff4a12', '#ffb23a', function () { return rnd(); }));
+      sg.setAttribute('position', new THREE.Float32BufferAttribute(posA, 3));
+      sg.setAttribute('uv', new THREE.Float32BufferAttribute(uvA, 2));
+      lava.push(facetColors(sg, '#ffffff', '#fff0dc', function () { return 0.5; }));
     }
     volcanoGroup.add(new THREE.Mesh(mergeGeos(lava), lavaMat));
 
@@ -4950,7 +5030,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     volcGlow.scale.setScalar(26 + 30 * eruptF + 3 * Math.sin(t * 9.1) * eruptF);
     volcGlow.material.opacity = 0.32 + 0.5 * eruptF + 0.06 * Math.sin(t * 7.3);
     volcLight.intensity = 260 * eruptF;
-    lavaMat.color.setScalar(0.82 + 0.5 * eruptF + 0.06 * Math.sin(t * 5.1));
+    lavaT.value = t;
+    lavaMat.color.setScalar(0.88 + 0.55 * eruptF + 0.07 * Math.sin(t * 5.1));
 
     // rocks: ballistic arcs in world space; the shader bends them with the terrain.
     // on touchdown the stone bursts apart — it never lingers like a loose boulder
