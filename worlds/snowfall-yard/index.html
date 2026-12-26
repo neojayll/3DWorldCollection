@@ -127,6 +127,11 @@
   }
   .back:hover, .help-btn:hover, .help-btn[aria-expanded="true"] { color: #fff5e9; border-color: rgba(255, 196, 150, 0.58); background: rgba(64, 32, 44, 0.78); }
   .back:focus-visible, .help-btn:focus-visible { outline: 2px solid rgba(255, 192, 138, 0.7); outline-offset: 3px; }
+  .sound-btn { min-width: 74px; }
+  .sound-btn[aria-pressed="true"] { color: #241430; background: var(--warm); border-color: rgba(255, 196, 150, 0.8); }
+  .sound-btn[aria-pressed="true"]:hover { color: #241430; background: #ffc48e; border-color: #ffd0a4; }
+  .sound-btn[aria-pressed="false"] { color: rgba(255, 233, 213, 0.66); border-color: rgba(255, 196, 150, 0.2); background: rgba(28, 16, 34, 0.55); }
+  .sound-btn[aria-pressed="false"]:hover { color: #ffe9d5; border-color: rgba(255, 196, 150, 0.48); background: rgba(54, 28, 40, 0.7); }
 
   .dock {
     position: fixed;
@@ -433,8 +438,9 @@
     .brand { letter-spacing: 0.22em; }
     .tag { font-size: 11px; letter-spacing: 0.14em; }
     .hint { font-size: 11px; letter-spacing: 0.06em; padding: 6px 12px; }
-    .topnav { gap: 6px; }
-    .back, .help-btn { font-size: 12px; padding: 8px 12px; letter-spacing: 0.06em; }
+    .topnav { gap: 4px; }
+    .back, .help-btn { font-size: 11px; padding: 8px 8px; letter-spacing: 0.01em; }
+    .sound-btn { min-width: 0; padding: 8px 7px; }
     .chip { font-size: 12px; letter-spacing: 0.02em; padding: 7px 4px; }
     .status { font-size: 12px; letter-spacing: 0.04em; padding: 6px 12px; }
     .mode-tip { font-size: 10px; letter-spacing: 0.1em; padding: 5px 12px; gap: 6px; }
@@ -464,6 +470,7 @@
   <div class="vignette" aria-hidden="true"></div>
 
   <div class="topnav">
+    <button class="help-btn sound-btn" type="button" id="soundBtn" aria-pressed="true" aria-label="声音已开启，点击关闭" title="声音：开（点击关闭）">声音·开</button>
     <button class="help-btn" type="button" id="helpBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="help">玩法说明</button>
     <a class="back" href="../../index.html" title="返回世界入口"><span aria-hidden="true" style="font-size:15px;line-height:1">←</span> 世界入口</a>
   </div>
@@ -536,6 +543,7 @@
             <li><span class="help-k">大雪</span><span class="help-v">切换大雪 / 小雪，风和雾也跟着变</span></li>
             <li><span class="help-k">暂停</span><span class="help-v">让小院停住，点物件可以继续</span></li>
             <li><span class="help-k">铺平雪地</span><span class="help-v">重新铺平雪面，收走雪人和篝火</span></li>
+            <li><span class="help-k">声音</span><span class="help-v">右上角「声音」开关：首次点按后解锁，打开 / 关闭风声与所有交互音效</span></li>
             <li><span class="help-k">环视</span><span class="help-v">拖动环视，滚轮或双指缩放</span></li>
           </ul>
         </section>
@@ -1765,16 +1773,18 @@ function resetIcicles() {
 }
 function dropIcicles(n) {
   if (!icicles.mesh) return;
-  let left = n;
+  let left = n, any = false;
   for (let tries = 0; tries < 24 && left > 0; tries++) {
     const it = icicles.list[Math.floor(rand() * icicles.list.length)];
     if (!it || !it.alive || it.drop) continue;
     it.alive = false;
     it.grow = 0;
     left--;
+    any = true;
     if (!REDUCED) it.drop = { y: it.rootY, vy: -0.4 };
   }
   updateIcicleInstances();
+  if (any) audio.sfx('icicle_drop', sfxC(0, 2.02, 2.12), { gain: 0.72 });
 }
 function updateIcicles(dt) {
   if (!icicles.mesh) return;
@@ -1801,6 +1811,7 @@ function updateIcicles(dt) {
       if (it.drop.y <= floorLocal) {
         const surf = field.heightAt(_icW.x, _icW.z);
         spray(_icW.x, surf + 0.02, _icW.z, 8, 0, 0.6, 0, 0.7, 0.025, 0.45, 0, 0);
+        audio.throttled('icicleLand', 45, 'icicle_land', { x: _icW.x, y: surf + 0.05, z: _icW.z }, { gain: 0.72 });
         it.drop = null;
       }
       dirty = true;
@@ -1898,6 +1909,7 @@ function breakWindow(w, b) {
   if (w.broken) {
     spray(wp.x, wp.y, wp.z, 12, wn.x * 0.5, 0.4, wn.z * 0.5, 1.2, 0.045, 0.8, 0, 2e-5);
     spray(wp.x, wp.y, wp.z, 5, 0, 0.4, 0, 0.8, 0.1, 1.0, 3, 0);
+    audio.sfx('impact_glass_broken', { x: wp.x, y: wp.y, z: wp.z }, { gain: 0.85 });
     if (!b.wild) setStatus('雪球穿过破窗洞飞进屋里，又“啪”地弹了出来。', 3.2);
     return;
   }
@@ -1919,6 +1931,7 @@ function breakWindow(w, b) {
   spray(wp.x, wp.y, wp.z, 8, wn.x * 0.8, 0.8, wn.z * 0.8, 1.2, 0.055, 0.9, 1, 2e-5, [0.75, 0.85, 0.94]);
   spray(wp.x, wp.y, wp.z, 8, 0, 0.5, 0, 1.0, 0.14, 1.2, 3, 0);
   applyWindowGlow();
+  audio.sfx('impact_glass', { x: wp.x, y: wp.y, z: wp.z }, { gain: 1 });
   if (!b.wild) setStatus('哗啦一声，雪球砸碎了窗玻璃，雪沫和碎玻璃落了一地。', 4.2);
 }
 function restoreWindow(w, quiet) {
@@ -1935,6 +1948,7 @@ function restoreWindow(w, quiet) {
     const wp = new THREE.Vector3(w.cx, w.cy, w.cz); cabin.localToWorld(wp);
     const nx = w.ix * c + w.iz * s, nz = -w.ix * s + w.iz * c;
     spray(wp.x, wp.y, wp.z, REDUCED ? 4 : 8, nx * 0.3, 0.5, nz * 0.3, 0.8, 0.035, 0.7, 4, 0, [1.5, 1.8, 2.1]);
+    audio.sfx('window_restore', { x: wp.x, y: wp.y, z: wp.z }, { gain: 0.8 });
   }
 }
 function resetWindows() {
@@ -2277,6 +2291,7 @@ function pokeSled() {
   sled.sprayAcc = 0;
   sled.hasGroove = false;
   removeSledObstacle();
+  audio.sfx('sled_slide', { x: sled.x, y: sled.y + 0.2, z: sled.z }, { gain: 0.9 });
   setStatus('红雪橇顺着雪坡滑进了院子。', 2.8);
   return true;
 }
@@ -2317,6 +2332,7 @@ function updateSled(dt, time) {
       sled.hasGroove = false;
       sled.sprayAcc = 0;
       removeSledObstacle();
+      audio.sfx('sled_slide', { x: sled.x, y: sled.y + 0.2, z: sled.z }, { gain: 0.9 });
       setStatus('红雪橇又顺着雪坡滑下来了。', 2.6);
     }
     return;
@@ -2788,11 +2804,14 @@ function startFox(opts) {
   fox.y = field.heightAt(fox.x, fox.z) + 0.32;
   fox.active = true;
   fox.model.root.visible = true;
+  audio.sfx('fox_enter', { x: fox.x, y: fox.y + 0.2, z: fox.z }, { gain: 0.8 });
   return true;
 }
 function endFox() {
+  const wasFlee = fox.state === 'flee';
   fox.active = false;
   fox.model.root.visible = false;
+  if (!wasFlee) audio.sfx('fox_leave', { x: fox.x, y: fox.y + 0.2, z: fox.z }, { gain: 0.75 });
   // 狐狸离场后 8–14s 安排下一次自动出场（逃出/走回林边都一样）
   foxNextAt = simTime + rr(8, 14);
 }
@@ -2999,6 +3018,7 @@ function startBall() {
   ball.age = 0; ball.slow = 0; ball.dist = 0;
   ball.active = true;
   ball.mesh.visible = true;
+  audio.sfx('ball_roll', { x: sx, y: ball.y, z: sz }, { gain: 0.85 });
   return true;
 }
 
@@ -3008,6 +3028,7 @@ function crumbleBall() {
   spray(ball.x, ball.y, ball.z, 90, 0, 1.4, 0, 2.0, 0.05, 0.9, 0, 1.2e-5);
   spray(ball.x, ball.y, ball.z, 24, 0, 2.0, 0, 2.2, 0.07, 1.0, 1, vol * 0.004);
   spray(ball.x, ball.y, ball.z, 30, 0, 0.8, 0, 1.0, 0.16, 1.6, 3, 0);
+  audio.throttled('ballCrumble', 120, 'impact_packed', { x: ball.x, y: ball.y, z: ball.z }, { gain: 0.75 });
   ball.active = false;
   ball.mesh.visible = false;
 }
@@ -3139,6 +3160,7 @@ function startClump(opts) {
     const a = rand() * TAU, rad = rand() * tree.r * 0.8;
     spray(tree.x + Math.cos(a) * rad, tree.group.position.y + tree.h * rr(0.3, 0.8), tree.z + Math.sin(a) * rad, 1, 0, -0.2, 0, 0.8, 0.05, 1.0, 0, 6e-6);
   }
+  if (!(opts && opts.silent)) audio.sfx('pine_shake', { x: tree.x, y: tree.group.position.y + tree.h * 0.5, z: tree.z }, { gain: 0.65 });
   return true;
 }
 function updateClumps(dt) {
@@ -3162,6 +3184,7 @@ function updateClumps(dt) {
       spray(c.x, surf + 0.02, c.z, n, 0, 1.4 + c.r * 9, 0, 1.3 + c.r * 7, 0.045, 0.85, 0, vol * 0.2 / n);
       spray(c.x, surf + 0.02, c.z, nc, 0, 2.2, 0, 2.2, 0.06, 1.0, 1, vol * 0.3 / nc);
       spray(c.x, surf + 0.05, c.z, Math.round(n / 4), 0, 0.7, 0, 0.8, 0.15, 1.4, 3, 0);
+      audio.throttled('clumpLand', 45, 'clump_land', { x: c.x, y: surf + 0.05, z: c.z }, { size: c.r, gain: 0.78 });
       scene.remove(c.mesh);
       clumps.splice(i, 1);
     }
@@ -3175,11 +3198,13 @@ function startRoof() {
   removeDecals('roof');
   snowShed.spots = snowShed.spots.filter((s) => s.kind !== 'roof');
   roof.state = 'slide'; roof.t = 0; roof.s = 0; roof.v = 0;
+  audio.sfx('roof_slide', sfxC(0, ROOF.yRidge + 0.2, 0.9), { gain: 0.95 });
   return true;
 }
 const _v3 = new THREE.Vector3(), _v3b = new THREE.Vector3();
 function breakRoof() {
   roof.state = 'broken'; roof.t = 0; roof.grow = 0;
+  audio.sfx('roof_land', sfxC(0, 0.75, 2.5), { gain: 1 });
   ROOF.slab.visible = false;
   ROOF.slab.updateWorldMatrix(true, false);
   const dirW = _v3b.set(0, 0, 1).transformDirection(ROOF.slab.matrixWorld);
@@ -3249,6 +3274,7 @@ function updateRoof(dt) {
       field.deposit(m.position.x, m.position.z, c.r * 1.15, vol * 0.7);
       spray(m.position.x, surf + 0.03, m.position.z, 16, c.vx * 0.25, 1.2, c.vz * 0.25, 1.6, 0.05, 0.8, 0, 0);
       spray(m.position.x, surf + 0.05, m.position.z, 4, 0, 0.6, 0, 0.6, 0.16, 1.3, 3, 0);
+      audio.throttled('roofChunk', 55, 'clump_land', { x: m.position.x, y: surf + 0.06, z: m.position.z }, { size: c.r * 0.8, gain: 0.72 });
       scene.remove(m);
       roof.chunks.splice(i, 1);
     }
@@ -3286,6 +3312,7 @@ function startGust() {
   gust.dx = Math.cos(a); gust.dz = Math.sin(a);
   gust.t = 0; gust.active = true; gust.marked = false;
   gust.shelter = buildShelter(gust.dx, gust.dz);
+  audio.sfx('gust_start', null, { gain: 0.9 });
   return true;
 }
 function gustTransport(dt, env) {
@@ -3576,11 +3603,13 @@ function pokeRabbit() {
   rabbit.earPerk = 1;
   if (rabbit.state === 'stun') {
     rabbit.stunHit = 1;
+    audio.sfx('rabbit_hop', { x: rabbit.x, y: rabbit.ground + 0.12, z: rabbit.z }, { gain: 0.38 });
     setStatus('兔子晕乎乎地动了动耳朵，还没醒过来。', 2.4);
     return false;
   }
   if (rabbit.state === 'wake') {
     rabbit.stunHit = 1;
+    audio.sfx('rabbit_hop', { x: rabbit.x, y: rabbit.ground + 0.16, z: rabbit.z }, { gain: 0.55 });
     setStatus('兔子正翻起身来，抖了抖雪。', 2.2);
     return true;
   }
@@ -3594,6 +3623,7 @@ function pokeRabbit() {
     rabbit.phase = 'air'; rabbit.hopT = 0; rabbit.hopDur = 0.4; rabbit.hopH = 0.24;
     rabbit.heading = Math.atan2(tx - rabbit.x, tz - rabbit.z);
   }
+  audio.sfx('rabbit_hop', { x: rabbit.x, y: rabbit.ground + 0.12, z: rabbit.z }, { gain: 0.95 });
   setStatus('小兔子竖起耳朵，往后蹦了半步。', 2.6);
   return true;
 }
@@ -3624,7 +3654,10 @@ function updateRabbit(dt, time) {
     m.body.scale.set(1, 1, 1);
     m.earL.rotation.set(-0.15 + 0.55 * k, 0, 0.14 + 0.35 * k);
     m.earR.rotation.set(-0.15 + 0.55 * k, 0, -0.14 - 0.35 * k);
-    if (rabbit.stunT <= 0) { rabbit.state = 'wake'; rabbit.wakeT = 0; rabbit.earPerk = 1; }
+    if (rabbit.stunT <= 0) {
+      rabbit.state = 'wake'; rabbit.wakeT = 0; rabbit.earPerk = 1;
+      audio.sfx('rabbit_wake', { x: rabbit.x, y: rabbit.ground + 0.2, z: rabbit.z }, { gain: 0.78 });
+    }
     return;
   }
 
@@ -3712,6 +3745,7 @@ function updateRabbit(dt, time) {
     rabbit.hops++;
     rabbit.pauseT = ballAir ? rr(0.35, 0.55) : (rabbit.alert > 0 ? rr(0.05, 0.1) : rr(0.14, 0.24) / (1 + gs * 0.8));
     spray(rabbit.x, rabbit.ground + 0.03, rabbit.z, 4, 0, 0.35, 0, 0.8, 0.03, 0.5, 0, 0);
+    audio.sfx('rabbit_hop', { x: rabbit.x, y: rabbit.ground + 0.05, z: rabbit.z }, { gain: rabbit.alert > 0 ? 0.72 : 0.55 });
     if (field.inside(rabbit.x, rabbit.z)) {
       const d = Math.min(field.snowAt(rabbit.x, rabbit.z) * 0.25, 0.018);
       if (d > 0.004) field.press(rabbit.x, rabbit.z, 0.045, 0.04, rabbit.heading, d, 0.4);
@@ -3748,6 +3782,7 @@ function startBranch(opts) {
   scene.add(g);
   branch.group = g;
   shakeTree(tree, 1);
+  audio.sfx('branch_crack', { x: branch.x, y: branch.y, z: branch.z }, { gain: 0.9 });
   return true;
 }
 function updateBranch(dt) {
@@ -3775,6 +3810,7 @@ function updateBranch(dt) {
       spray(branch.x, surf + 0.03, branch.z, 100, 0, 2.0, 0, 2.2, 0.05, 0.9, 0, 1.5e-5);
       spray(branch.x, surf + 0.03, branch.z, 18, 0, 2.8, 0, 2.4, 0.065, 1.0, 1, 6e-5);
       spray(branch.x, surf + 0.05, branch.z, 22, 0, 0.7, 0, 0.8, 0.15, 1.4, 3, 0);
+      audio.sfx('branch_land', { x: branch.x, y: surf + 0.15, z: branch.z }, { gain: 0.95 });
     }
     g.position.set(branch.x, branch.y, branch.z);
     g.rotation.set(branch.rotX, 0, branch.rotZ);
@@ -3820,6 +3856,8 @@ function throwBall(target, wild) {
   mesh.position.set(ox, oy, oz);
   scene.add(mesh);
   thrown.push({ mesh, x: ox, y: oy, z: oz, vx: dx / T, vy: (dy + 4.9 * T * T) / T, vz: dz / T, r: 0.075, age: 0, wild: !!wild });
+  audio.sfx('throw_swing', null, { gain: wild ? 0.72 : 0.9 });
+  audio.sfx('ball_fly', target, { gain: wild ? 0.62 : 0.8, delay: 0.015 });
 }
 
 // ---------- 覆雪物体被砸中的痕迹：雪坑 / 雪印 ----------
@@ -3928,6 +3966,8 @@ function updateSnowShed(dt) {
     const sp = snowShed.spots[i];
     sp.life -= dt * (gs > 0.02 ? 1.4 + gs * 1.6 : 1);
     if (sp.life <= 0) { snowShed.spots.splice(i, 1); continue; }
+    if (gs > 0.12) audio.throttled('gustShed', 280, 'snow_gust', { x: sp.x, y: sp.y, z: sp.z }, { gain: 0.82 });
+    else audio.throttled('roofShed', 480, 'roof_shed', { x: sp.x, y: sp.y, z: sp.z }, { gain: 0.72 });
     sp.emitT += dt * 13 * windK * sp.rate;
     while (sp.emitT >= 1) {
       sp.emitT -= 1;
@@ -4109,6 +4149,7 @@ function impactBall(b, hit) {
     const snowD = field.snowAt(b.x, b.z);
     const hill = Math.hypot(b.x - HILL_X, b.z - HILL_Z) < 2.55;
     const pile = snowD - field.base > 0.085;
+    audio.sfx(hill || pile ? 'impact_packed' : 'impact_snow', { x: b.x, y: surf + 0.05, z: b.z }, { gain: hill || pile ? 0.98 : 0.88 });
     if (hill || pile) {
       const depth = Math.min(snowD * 0.88, (hill ? 0.1 : 0.08) + speed * 0.012);
       field.crater(b.x, b.z, hill ? 0.27 : 0.22, depth, 0.68, 2.3);
@@ -4131,6 +4172,7 @@ function impactBall(b, hit) {
     spray(b.x, b.y, b.z, 22, -b.vx * 0.1, 0.9, -b.vz * 0.1, 1.5, 0.045, 0.8, 0, 0);
     spray(rabbit.x, cy, rabbit.z, 14, 0, 0.8, 0, 1.4, 0.05, 0.9, 1, 5e-5);
     spray(rabbit.x, cy, rabbit.z, 8, 0, 0.5, 0, 1.0, 0.12, 1.0, 3, 0);
+    audio.sfx('rabbit_stun', { x: rabbit.x, y: cy, z: rabbit.z }, { gain: rabbit.state === 'stun' ? 0.62 : 0.98 });
     if (rabbit.state === 'stun') {
       // 已经晕着：再次被砸中只抖一下，不重置/叠加眩晕时间
       rabbit.stunHit = 1;
@@ -4173,6 +4215,7 @@ function impactBall(b, hit) {
     spray(_wp.x, _wp.y, _wp.z, 6, wnx * 0.7, 0.8, wnz * 0.7, 1.3, 0.05, 0.8, 1, 2e-5);
     spray(_wp.x, _wp.y, _wp.z, 6, 0, 0.35, 0, 0.9, 0.12, 1.0, 3, 0);
     addShedSpot('wall', { x: _wp.x, y: _wp.y, z: _wp.z }, { x: wnx * 0.25, y: -0.95, z: wnz * 0.25 }, { x: wnx, y: localN.y, z: wnz });
+    audio.sfx('impact_snow', { x: _wp.x, y: _wp.y, z: _wp.z }, { gain: 0.82 });
     if (!b.wild) setStatus(which === 'wood' ? '雪球砸在柴垛顶的积雪上，雪沫和碎雪簌簌往下掉。' : '雪球砸在窗台的积雪上，雪沫和碎雪簌簌往下掉。', 4);
     return;
   }
@@ -4186,6 +4229,7 @@ function impactBall(b, hit) {
       spawnParticle(fox.x + rr(-0.22, 0.22), fy + rr(-0.05, 0.35), fox.z + rr(-0.22, 0.22),
         rr(-0.5, 0.5), rr(0.4, 1.2), rr(-0.5, 0.5), rr(0.04, 0.08), rr(0.5, 1.0), 0, 0, 0);
     }
+    audio.sfx(fox.state !== 'flee' ? 'fox_struck' : 'impact_snow', { x: fox.x, y: fy + 0.2, z: fox.z }, { gain: fox.state !== 'flee' ? 0.98 : 0.55 });
     if (fox.state !== 'flee') {
       fox.pounce = null;
       fox.state = 'flee';
@@ -4203,6 +4247,7 @@ function impactBall(b, hit) {
     spray(b.x, b.y, b.z, 16, 0, 0.8, 0, 1.6, 0.045, 0.8, 0, 2e-5);
     spray(b.x, b.y, b.z, 8, 0.4, 0.9, 0.4, 1.3, 0.05, 0.8, 1, 2e-5, [0.42, 0.3, 0.24]);
     spray(b.x, b.y, b.z, 5, 0, 0.5, 0, 0.9, 0.11, 1.0, 3, 0);
+    audio.sfx('sled_hit', { x: b.x, y: b.y, z: b.z }, { gain: 0.95 });
     if (sled.state === 'rest-start') {
       pokeSled();
       setStatus('雪球撞在红雪橇上，它晃了晃，顺着雪坡滑进了院子。', 3.4);
@@ -4230,6 +4275,7 @@ function impactBall(b, hit) {
     const dzs = front ? 1 : -1;
     spray(_wp.x, _wp.y, _wp.z, 6, dzs * ROOF.cosT * s * 1.3, -ROOF.sinT * 1.3 + 0.3, dzs * ROOF.cosT * c * 1.3, 0.5, 0.05, 0.7, 1, 3e-5);
     spray(_wp.x, _wp.y, _wp.z, 5, _wn.x * 0.5, 0.5, _wn.z * 0.5, 0.8, 0.11, 1.0, 3, 0);
+    audio.sfx('roof_hit', { x: _wp.x, y: _wp.y, z: _wp.z }, { gain: 0.95 });
     // 打松的残雪会继续掉落，阵风时吹落更快；前檐附近还会被震落一根冰凌
     addShedSpot('roof', { x: _wp.x, y: _wp.y, z: _wp.z }, { x: dzs * ROOF.cosT * s, y: -ROOF.sinT, z: dzs * ROOF.cosT * c }, { x: _wn.x, y: _wn.y, z: _wn.z });
     if (front && Math.abs(hit.lz) > 1.02) dropIcicles(1);
@@ -4244,6 +4290,7 @@ function impactBall(b, hit) {
     spray(b.x, b.y, b.z, 8, nx * 1.5, 1.0, nzW * 1.5, 1.8, 0.05, 0.8, 1, 2e-5, [0.36, 0.32, 0.42]);
     spray(b.x, b.y, b.z, 6, nx * 0.6, 0.4, nzW * 0.6, 0.8, 0.09, 1.1, 3, 0, [0.5, 0.48, 0.56]);
     spray(b.x, b.y, b.z, 8, nx * 1.0, 0.8, nzW * 1.0, 1.4, 0.04, 0.7, 0, 0, [0.55, 0.54, 0.62]);
+    audio.sfx('impact_stone', { x: b.x, y: b.y, z: b.z }, { gain: 0.62 });
     if (!b.wild) setStatus('雪球砸在屋瓦上，“嗒”地弹开，碎成几瓣。', 3.5);
     return;
   }
@@ -4263,6 +4310,7 @@ function impactBall(b, hit) {
       addDecal('roof', cabin, makeDentGeom(0.12, 'snow'), new THREE.Vector3(lx, ROOF.yRidge + 1.29, lz), _upV);
       pruneDecals('roof', 26);
     }
+    audio.sfx('impact_chimney', { x: b.x, y: b.y, z: b.z }, { gain: 0.95 });
     if (!b.wild) setStatus('雪球砸在烟囱上，震下一片煤灰和烟囱帽上的一撮浮雪。', 4);
     return;
   }
@@ -4291,12 +4339,14 @@ function impactBall(b, hit) {
     spray(_wp.x, _wp.y, _wp.z, 20, wnx * 1.2, 0.8, wnz * 1.2, 1.6, 0.04, 0.75, 0, 2e-5);
     spray(_wp.x, _wp.y, _wp.z, 6, wnx * 1.5, 1.0, wnz * 1.5, 1.4, 0.05, 0.75, 1, 2e-5);
     spray(_wp.x, _wp.y, _wp.z, 5, wnx * 0.4, 0.9, wnz * 0.4, 0.9, 0.045, 0.7, 1, 1.5e-5, [0.46, 0.33, 0.25]);
+    audio.sfx('impact_wood', { x: _wp.x, y: _wp.y, z: _wp.z }, { gain: 0.9 });
     if (!b.wild) setStatus('雪球“啪”地贴在木屋墙上，留下一小摊雪印。', 4);
     return;
   }
 
   if (kind === 'lamp') {
     lamp.kick = 1; lamp.kickT = 0; lamp.flicker = 1;
+    audio.sfx('impact_metal', { x: b.x, y: b.y, z: b.z }, { gain: hit.hitTop ? 1 : 0.82 });
     spray(b.x, b.y, b.z, 10, 0, 0.9, 0, 1.6, 0.03, 0.8, 4, 0, [1.1, 1.5, 2.2]);
     spray(b.x, b.y, b.z, 5, 0, 0.5, 0, 0.8, 0.04, 0.7, 0, 0, [1.2, 1.4, 1.8]);
     if (hit.hitTop) {
@@ -4323,6 +4373,8 @@ function impactBall(b, hit) {
       const a = rand() * TAU, rad = rand() * tree.r * 0.7;
       spray(tree.x + Math.cos(a) * rad, tree.group.position.y + tree.h * rr(0.35, 0.85), tree.z + Math.sin(a) * rad, 1, 0, -0.2, 0, 0.8, 0.05, 1.1, 0, 7e-6);
     }
+    audio.sfx('impact_wood', { x: b.x, y: b.y, z: b.z }, { gain: 0.9 });
+    audio.sfx('pine_hit', { x: tree.x, y: tree.group.position.y + tree.h * 0.5, z: tree.z }, { gain: 0.5 });
     if (!b.wild) setStatus('雪球“笃”地砸在松树干上，树干一震，枝上的积雪簌簌落下一片。', 4);
     return;
   }
@@ -4344,6 +4396,7 @@ function impactBall(b, hit) {
     spray(hit.x, hit.y, hit.z, 20, hit.nx * 1.0, 0.4, hit.nz * 1.0, 1.5, 0.045, 0.85, 0, 6e-6);
     spray(hit.x, hit.y, hit.z, 5, hit.nx * 1.2, 0.6, hit.nz * 1.2, 1.6, 0.055, 0.85, 1, 3e-5);
     spray(hit.x, hit.y, hit.z, 5, 0, 0.2, 0, 0.9, 0.11, 1.0, 3, 0);
+    audio.sfx('impact_pine', { x: hit.x, y: hit.y, z: hit.z }, { gain: 0.95 });
     if (!b.wild) setStatus('雪球砸进松枝的积雪里，压出一个凹坑，一团雪簌簌掉下来。', 4);
     return;
   }
@@ -4368,6 +4421,7 @@ function impactBall(b, hit) {
     spray(hit.x, hit.y, hit.z, 16, -dirW.x * 0.4, 0.8, -dirW.z * 0.4, 1.6, 0.045, 0.8, 0, 4e-6);
     spray(hit.x, hit.y, hit.z, 6, 0, 1.0, 0, 1.4, 0.05, 0.75, 1, 2e-5);
     spray(st.x, gy + 0.03, st.z, 8, 0, 0.35, 0, 1.2, 0.045, 0.75, 0, 2e-6);
+    audio.sfx('impact_stone', { x: hit.x, y: hit.y, z: hit.z }, { gain: 0.95 });
     if (!b.wild) setStatus('雪球“咚”地砸在石头上，石头晃了晃，顶上的积雪陷出一小块凹坑。', 4);
     return;
   }
@@ -4382,6 +4436,8 @@ function impactBall(b, hit) {
       }
       spray(b.x, fy + 0.42, b.z, 10, 0, 1.1, 0, 1.6, 0.13, 1.8, 3, 0, [1.1, 0.72, 0.42]);
       spray(b.x, fy + 0.25, b.z, 10, 0, 0.7, 0, 1.4, 0.045, 0.75, 0, 3e-6);
+      audio.sfx('impact_snow', { x: b.x, y: b.y, z: b.z }, { gain: 0.85 });
+      audio.sfx('fire_snuff', { x: b.x, y: b.y, z: b.z }, { gain: 0.55 });
       if (!b.wild) setStatus('雪球砸进火塘，火星四溅，火苗猛地蹿高了一下。', 4);
     } else {
       fire.shake = 1; fire.shakeT = 0;
@@ -4395,6 +4451,8 @@ function impactBall(b, hit) {
       const ox = b.x - fire.site.x, oz = b.z - fire.site.z, od = Math.hypot(ox, oz) || 1;
       const cx = fire.site.x + ox / od * 0.66, cz = fire.site.z + oz / od * 0.66;
       if (field.inside(cx, cz)) field.crater(cx, cz, 0.13, Math.min(field.snowAt(cx, cz) * 0.6, 0.05), 0.6, 2.1);
+      audio.sfx('impact_stone', { x: b.x, y: b.y, z: b.z }, { gain: 0.82 });
+      audio.sfx('impact_snow', { x: b.x, y: b.y, z: b.z }, { gain: 0.45 });
       if (!b.wild) setStatus('雪球砸在火塘的石圈上，溅起一蓬灰烬和碎炭，积雪崩了一小块。', 4);
     }
     return;
@@ -4416,6 +4474,7 @@ function impactBall(b, hit) {
     spray(hit.x, hit.y, hit.z, 22, dirW.x * 1.2, 0.9, dirW.z * 1.2, 1.6, 0.045, 0.8, 0, 8e-6);
     spray(hit.x, hit.y, hit.z, 6, dirW.x * 1.4, 1.2, dirW.z * 1.4, 1.5, 0.055, 0.9, 1, 4e-5);
     spray(hit.x, hit.y, hit.z, 5, 0, 0.5, 0, 0.8, 0.12, 1.1, 3, 0);
+    audio.sfx('impact_snowman', { x: hit.x, y: hit.y, z: hit.z }, { gain: 0.98 });
     if (!b.wild) setStatus('雪球正中雪人，雪人晃了晃，身上凹进去一块，簌簌掉下一层浮雪。', 4);
     return;
   }
@@ -4426,6 +4485,7 @@ function impactBall(b, hit) {
     pruneDecals('wood', 12);
     spray(hit.x, hit.y, hit.z, 14, hit.nx * 1.1, 0.7, hit.nz * 1.1, 1.5, 0.045, 0.8, 0, 2e-5);
     spray(hit.x, hit.y, hit.z, 6, hit.nx * 1.2, 1.0, hit.nz * 1.2, 1.3, 0.045, 0.8, 1, 1.5e-5, [0.46, 0.33, 0.25]);
+    audio.sfx('impact_wood', { x: hit.x, y: hit.y, z: hit.z }, { gain: 0.88 });
     if (!b.wild) setStatus('雪球砸在木栅栏上，留下一个小雪印，木屑簌簌落下。', 3.5);
     return;
   }
@@ -4552,10 +4612,12 @@ function startFire() {
   fire.t = 0;
   fire.meltT = 0;
   for (const m of fire.flames) { m.material.opacity = 0; }
+  audio.sfx('fire_ignite', { x: fire.site.x, y: fire.group.position.y + 0.3, z: fire.site.z }, { gain: 0.9 });
   return true;
 }
 
 function resetFire() {
+  audio.stopFire();
   fire.phase = 'idle';
   fire.t = 0;
   fire.flare = 0;
@@ -4597,12 +4659,14 @@ function updateFire(dt, time) {
     fire.phase = 'coal'; fire.t = 0;
     setStatus('火只剩一摊暗红的炭，雪化出一圈湿痕。', 5);
   } else if (fire.phase === 'coal' && fire.t > 7) {
+    audio.sfx('fire_snuff', { x: fire.site.x, y: fire.group.position.y + 0.25, z: fire.site.z }, { gain: 0.85 });
     resetFire();
     return;
   }
 
   const level = fireLevel();
   const site = fire.site;
+  audio.setFire(level, site.x, site.z);
   const gwind = gust.active ? gust.strength : 0;
   const gwx = gust.dx * gwind, gwz = gust.dz * gwind;
   fire.flare = Math.max(0, fire.flare - dt * 2.3);
@@ -4763,6 +4827,7 @@ function startSnowman() {
       : snowman.balls[i - 1].stackY + (snowman.balls[i - 1].r + s.r) * 0.92;
     snowman.balls.push({ mesh, r: s.r, t0: s.t0, roll: s.roll, sx: from.x, sz: from.z, prevX: from.x, prevZ: from.z, stackY, landed: false });
   }
+  audio.sfx('snowman_build', { x: snowman.x, y: snowman.y + 0.5, z: snowman.z }, { gain: 0.9 });
   return true;
 }
 
@@ -4819,6 +4884,7 @@ function wobbleSnowman() {
   snowman.wobble = 1;
   snowman.wobbleT = 0;
   spray(snowman.x, snowman.y + 1.5, snowman.z, 26, 0, 0.7, 0, 1.0, 0.04, 0.8, 0, 0);
+  audio.sfx('snowman_wobble', { x: snowman.x, y: snowman.y + 1.1, z: snowman.z }, { gain: 0.85 });
   setStatus('雪人晃了晃，抖落一身浮雪。', 3.5);
   return true;
 }
@@ -4999,11 +5065,12 @@ function startBirds(opts) {
   }
   birds.active = true;
   shakeTree(tree, 1);
-  if (clumps.length < 8) startClump({ tree, single: true });
+  if (clumps.length < 8) startClump({ tree, single: true, silent: true });
   for (let i = 0; i < 40; i++) {
     const a = rand() * TAU, rad = rand() * tree.r * 0.7;
     spray(tree.x + Math.cos(a) * rad, topY + rr(-0.4, 0.6), tree.z + Math.sin(a) * rad, 1, 0, -0.3, 0, 0.8, 0.05, 1.0, 0, 6e-6);
   }
+  audio.sfx('birds_flutter', { x: tree.x, y: topY, z: tree.z }, { gain: 0.9 });
   return true;
 }
 
@@ -5047,6 +5114,7 @@ function puffChimney() {
   manualGrace();
   chimney.active = true;
   chimney.t = 0;
+  audio.sfx('smoke_puff', { x: chimneyTop.x, y: chimneyTop.y + 0.1, z: chimneyTop.z }, { gain: 0.8 });
   setStatus('烟囱里飘出一缕炊烟，被风轻轻带向一边。', 4);
   return true;
 }
@@ -5092,6 +5160,7 @@ function kickStone(s) {
   const y0 = field.heightAt(s.x, s.z);
   spray(s.x, y0 + 0.08, s.z, 26, -s.vx * 0.2, 1.0, -s.vz * 0.2, 1.5, 0.045, 0.75, 0, 5e-6);
   spray(s.x, y0 + 0.1, s.z, 6, 0, 0.5, 0, 0.6, 0.14, 1.3, 3, 0);
+  audio.sfx('stone_kick', { x: s.x, y: y0 + 0.15, z: s.z }, { gain: 0.9 });
   setStatus('石头蹦跳着滚开，犁出一道浅痕。', 3.2);
   return true;
 }
@@ -5187,13 +5256,14 @@ function pokePine(tree) {
   if (paused) setPaused(false);
   manualGrace();
   shakeTree(tree, 1);
-  const didClump = clumps.length <= 10 && startClump({ tree });
+  const didClump = clumps.length <= 10 && startClump({ tree, silent: true });
   const didBirds = !birds.active && startBirds({ tree });
   const didBranch = !branch.active && startBranch({ tree });
   if (!didClump && !didBirds && !didBranch) {
     setStatus('这棵松树刚摇过，雪还没积回来呢。', 2.5);
     return false;
   }
+  audio.sfx('pine_shake', { x: tree.x, y: tree.group.position.y + tree.h * 0.5, z: tree.z }, { gain: 1 });
   const parts = [];
   if (didClump) parts.push('枝头积雪簌簌落下');
   if (didBirds) parts.push('惊飞几只山雀');
@@ -5231,6 +5301,8 @@ function setHeavy(v) {
   snowBtn.textContent = v ? '小雪' : '大雪';
   snowRate = v ? HEAVY_RATE : 0.00022;
   applySnowIntensity();
+  audio.updateWind(gust.active ? gust.strength : 0, heavy, simTime);
+  audio.sfx(v ? 'snow_gust' : 'snow_press', null, { gain: 0.55 });
   scene.fog.density = v ? 0.0235 : 0.0155;
   setStatus(v ? '雪大了起来，院子正被一点点填平。' : '雪小了，脚印能留得更久一些。', 3.2);
 }
@@ -5297,6 +5369,8 @@ function startMeteor(clientX, clientY) {
     meteor.active = true;
   }
   setStatus('一颗流星掠过雪院上空。', 2.5);
+  audio.sfx('meteor_whoosh', null, { gain: 0.9, pan: clamp(nx * 0.45, -0.45, 0.45) });
+  audio.sfx('meteor_rumble', null, { gain: 0.9, delay: 0.28, pan: clamp(nx * 0.3, -0.3, 0.3) });
   return true;
 }
 function stopMeteor() {
@@ -5434,17 +5508,39 @@ const view = {
 };
 const EL_MIN = 0.10, EL_MAX = 1.35, D_MIN = 4.5, D_MAX = 16;
 
+function orbitDriftAt(time, idle) {
+  const k = smoothstep(2.5, 6, idle);
+  return {
+    k,
+    az: Math.sin(time * 0.11) * 0.10 * k,
+    el: Math.sin(time * 0.07 + 1.3) * 0.025 * k,
+  };
+}
+// 指针按下/滚轮/键盘介入时：把当前环绕偏移并入相机基准，再归零 idle，
+// 这样停止环绕的瞬间相机角度保持不变（不跳回基准角）。
+function stopOrbitHere() {
+  if (!REDUCED && !COVER && !helpOpen && view.idle > 0) {
+    const d = orbitDriftAt(simTime, view.idle);
+    if (d.k > 0) {
+      const az = view.az + d.az;
+      const el = clamp(view.el + d.el, EL_MIN, EL_MAX);
+      view.az = view.tAz = az;
+      view.el = view.tEl = el;
+    }
+  }
+  view.idle = 0;
+}
 function updateCamera(dt, time) {
   view.az = damp(view.az, view.tAz, 9, dt);
   view.el = damp(view.el, view.tEl, 9, dt);
   view.dist = damp(view.dist, view.tDist, 7, dt);
   let az = view.az, el = view.el;
-  if (!REDUCED && !COVER && !helpOpen) {
-    // 无人操作时镜头缓缓游移；看玩法说明时让小院安静下来
+  if (!REDUCED && !COVER && !helpOpen && pointers.size === 0) {
+    // 无人操作时镜头缓缓游移；看玩法说明或手指按住时让小院安静下来
     view.idle += dt;
-    const k = smoothstep(2.5, 6, view.idle);
-    az += Math.sin(time * 0.11) * 0.10 * k;
-    el += Math.sin(time * 0.07 + 1.3) * 0.025 * k;
+    const d = orbitDriftAt(time, view.idle);
+    az += d.az;
+    el += d.el;
   }
   const ce = Math.cos(el);
   camera.position.set(
@@ -5541,7 +5637,7 @@ function hitScene(clientX, clientY) {
     consider('fire', rayCylinder(o, d, fire.site.x, fire.site.z, 0.72, fy - 0.1, fy + (fire.phase === 'idle' ? 0.82 : 1.05)));
   }
   // 路灯
-  consider('lights', rayCylinder(o, d, LAMP.x, LAMP.z, 0.5, lampY - 0.1, lampY + 3.4));
+  consider('lights', rayCylinder(o, d, LAMP.x, LAMP.z, 0.5, lampY - 0.1, lampY + 3.4), { src: 'lamp' });
   // 木屋：烟囱、屋顶、屋身（窗 / 墙）
   {
     const c = Math.cos(CABIN.rot), s = Math.sin(CABIN.rot);
@@ -5553,7 +5649,7 @@ function hitScene(clientX, clientY) {
     if (!(best && best.kind === 'smoke')) {
       consider('roof', rayBox(lo, ld, -2.75, 2.2, -0.32, 2.75, 3.98, 2.25));
     }
-    consider('lights', rayBox(lo, ld, -2.4, 0.05, -2.05, 2.4, 2.6, 2.05));
+    consider('lights', rayBox(lo, ld, -2.4, 0.05, -2.05, 2.4, 2.6, 2.05), { src: 'house' });
   }
   // 小红雪橇
   if (sled) {
@@ -5589,7 +5685,10 @@ function activateHit(hit) {
   switch (hit.kind) {
     case 'roof': triggerEvent('roof', true); return true;
     case 'smoke': puffChimney(); return true;
-    case 'lights': setLights(!lightsOn); return true;
+    case 'lights':
+      if (hit.src === 'lamp') audio.sfx('light_switch', { x: LAMP.x, y: lampY + 2.7, z: LAMP.z }, { gain: 0.9 });
+      else audio.sfx('window_light', sfxC(0.9, 1.65, 1.8), { gain: 0.9 });
+      setLights(!lightsOn); return true;
     case 'fire': triggerEvent('fire', true); return true;
     case 'pine': pokePine(hit.tree); return true;
     case 'snowman': wobbleSnowman(); return true;
@@ -5636,6 +5735,7 @@ function handleSceneClick(clientX, clientY) {
     const depth = Math.min(field.snowAt(snow.x, snow.z) * 0.32, 0.02);
     if (depth > 0.004) field.press(snow.x, snow.z, 0.075, 0.075, 0, depth, 0.35);
   }
+  audio.sfx('snow_press', { x: snow.x, y: snow.y, z: snow.z }, { gain: 0.85 });
   manualGrace();
   setStatus('轻点雪地只留下一点浅印；要扔雪球请先打开「扔雪球」。', 2.8);
 }
@@ -5660,6 +5760,7 @@ function carveAt(p) {
   if (!field.inside(p.x, p.z)) return;
   const depth = Math.min(field.snowAt(p.x, p.z) * 0.8, 0.11);
   if (depth > 0.01) field.press(p.x, p.z, 0.085, 0.085, 0, depth, 0.55);
+  audio.throttled('carveAt', 90, 'snow_carve', { x: p.x, y: p.y, z: p.z }, { gain: 0.65 });
 }
 function carveStroke(a, b) {
   const d = Math.hypot(b.x - a.x, b.z - a.z);
@@ -5667,6 +5768,7 @@ function carveStroke(a, b) {
   const depth = Math.min(field.snowAt(b.x, b.z) * 0.8, 0.11);
   if (depth < 0.01) return;
   const vol = field.groove(a.x, a.z, b.x, b.z, 0.075, depth, 0.55);
+  audio.throttled('carve', 55, 'snow_carve', { x: b.x, y: b.y, z: b.z }, { gain: 0.72 + Math.min(0.25, d * 0.6) });
   const n = Math.max(1, Math.min(8, Math.round(d * 60)));
   for (let i = 0; i < n; i++) {
     const t = rand();
@@ -5675,29 +5777,33 @@ function carveStroke(a, b) {
 }
 
 let carveMode = false, throwMode = false, paused = false;
-let panelDismissTap = false; // 点画面空白收面板时，吞掉这一下场景点击
 const pointers = new Map();
 let tapStart = null, carveLast = null, pinchDist = 0;
 let lastPointerUp = { x: 0, y: 0, t: -1e9 };
+// 手势：pending=按下未判定 / drag=拖视角 / carve=立即拖出的划雪 / pinch=双指
+let gesture = null, carveOrigin = null;
+const TAP_SLOP = 10, DRAG_SLOP = 14, LONG_PRESS_MS = 280;
 
 canvas.addEventListener('pointerdown', (e) => {
   try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* 合成事件没有可捕获的指针 */ }
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   canvas.classList.add('dragging');
   canvas.classList.remove('hot');
-  view.idle = 0;
   if (pointers.size === 1) {
-    tapStart = { x: e.clientX, y: e.clientY, t: e.timeStamp, moved: false, suppressed: panelDismissTap };
-    panelDismissTap = false;
-    if (carveMode) {
-      const p = pickSnow(e.clientX, e.clientY);
-      if (p) { carveAt(p); carveLast = p; }
-    }
+    // 环绕中按下：立刻把当前偏移并入基准并停掉环绕，相机角度保持不变
+    stopOrbitHere();
+    gesture = 'pending';
+    // 用处理时刻而非事件生成时刻计时：首帧/主线程卡顿不会把轻点误判成长按
+    tapStart = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId };
+    carveLast = null;
+    carveOrigin = carveMode ? pickSnow(e.clientX, e.clientY) : null;
   } else {
+    // 第二指落下：取消本次点击/落点划雪，转入双指环视与缩放
+    gesture = 'pinch';
     const [a, b] = [...pointers.values()];
     pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-    tapStart = null;
-    carveLast = null;
+    tapStart = null; carveLast = null; carveOrigin = null;
+    view.idle = 0;
   }
 });
 
@@ -5711,17 +5817,40 @@ canvas.addEventListener('pointermove', (e) => {
   p.x = e.clientX; p.y = e.clientY;
   view.idle = 0;
   if (pointers.size === 1) {
-    const moveLimit = e.pointerType === 'touch' ? 9 : 7;
-    if (tapStart && Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y) > moveLimit) tapStart.moved = true;
-    if (carveMode) {
-      const hit = pickSnow(e.clientX, e.clientY);
-      if (hit) {
-        if (carveLast) carveStroke(carveLast, hit);
-        carveLast = hit;
+    if (gesture === 'pending' && tapStart) {
+      const dist = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+      const dur = performance.now() - tapStart.t;
+      if (dur >= LONG_PRESS_MS) {
+        // 长按达到阈值：进入拖动视角；此后松开不触发点击 / 投掷 / 落点划雪
+        gesture = 'drag';
+        carveLast = null;
+        view.tAz -= (e.clientX - tapStart.x) * 0.0052;
+        view.tEl = clamp(view.tEl + (e.clientY - tapStart.y) * 0.0042, EL_MIN, EL_MAX);
+      } else if (dist > DRAG_SLOP) {
+        if (carveMode) {
+          // 未长按、直接明显拖动：保留指尖划雪拖出雪沟
+          gesture = 'carve';
+          const hit = pickSnow(e.clientX, e.clientY);
+          if (hit) {
+            if (carveOrigin) carveStroke(carveOrigin, hit); else carveAt(hit);
+            carveLast = hit;
+          }
+        } else {
+          gesture = 'drag';
+          view.tAz -= (e.clientX - tapStart.x) * 0.0052;
+          view.tEl = clamp(view.tEl + (e.clientY - tapStart.y) * 0.0042, EL_MIN, EL_MAX);
+        }
       }
-    } else {
+      // 阈值内的小位移：不转相机也不触发动作，留到 pointerup 判定轻点
+    } else if (gesture === 'drag') {
       view.tAz -= dx * 0.0052;
       view.tEl = clamp(view.tEl + dy * 0.0042, EL_MIN, EL_MAX);
+    } else if (gesture === 'carve') {
+      const hit = pickSnow(e.clientX, e.clientY);
+      if (hit) {
+        if (carveLast) carveStroke(carveLast, hit); else carveAt(hit);
+        carveLast = hit;
+      }
     }
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
@@ -5735,23 +5864,34 @@ canvas.addEventListener('pointermove', (e) => {
 
 function pointerEnd(e) {
   if (!pointers.has(e.pointerId)) return;
+  const single = pointers.size === 1;
+  const g = gesture;
   pointers.delete(e.pointerId);
   if (pointers.size === 0) canvas.classList.remove('dragging');
   if (e.type === 'pointerup') {
-    const wasTap = tapStart && !tapStart.moved && !tapStart.suppressed && !carveMode;
-    if (wasTap && e.timeStamp - tapStart.t <= 500) {
-      // 记下已由 pointerup 处理的轻点，供随后的 click 兜底去重
-      lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
-      handleSceneClick(e.clientX, e.clientY);
-    } else if (!wasTap) {
-      // 拖动 / 划雪 / 被吞掉的那一下：记下来，让随后的 click 不再被当成轻点
-      lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
+    if (single && g === 'pending' && tapStart) {
+      const dur = performance.now() - tapStart.t;
+      const dist = Math.hypot(e.clientX - tapStart.x, e.clientY - tapStart.y);
+      if (dur < LONG_PRESS_MS && dist <= TAP_SLOP) {
+        if (carveMode) {
+          const p = pickSnow(e.clientX, e.clientY);
+          if (p) carveAt(p);
+        } else {
+          handleSceneClick(e.clientX, e.clientY);
+        }
+      }
     }
-    // 轻点但事件间隔超时（设备卡顿）：不在这里吞掉，留给随后的 click 兜底
+    // 任何抬起都记录，供随后补发的 click 兜底去重（长按 / 拖动 / 划雪也都不得触发点击）
+    lastPointerUp.x = e.clientX; lastPointerUp.y = e.clientY; lastPointerUp.t = e.timeStamp;
   }
-  tapStart = null;
-  carveLast = null;
-  pinchDist = 0;
+  if (pointers.size === 0) {
+    gesture = null; tapStart = null; carveLast = null; carveOrigin = null; pinchDist = 0;
+    view.idle = 0;
+  } else if (pointers.size === 1) {
+    // 双指抬起一指后：剩余手指继续拖动，不回落成点击
+    gesture = carveMode ? 'carve' : 'drag';
+    tapStart = null; carveLast = null; carveOrigin = null; pinchDist = 0;
+  }
   if (e.type === 'pointerup' && e.pointerType !== 'touch') updateHover(e.clientX, e.clientY);
 }
 canvas.addEventListener('pointerup', pointerEnd);
@@ -5759,29 +5899,862 @@ canvas.addEventListener('pointercancel', pointerEnd);
 // 兜底：部分环境（辅助技术、触屏合成点击）只补发 click 而没有 pointerup，避免轻点被吞
 canvas.addEventListener('click', (e) => {
   if (e.timeStamp - lastPointerUp.t <= 600 && Math.hypot(e.clientX - lastPointerUp.x, e.clientY - lastPointerUp.y) <= 12) return;
-  if (e.detail === 0 || carveMode) return;
-  if (panelDismissTap) { panelDismissTap = false; return; }
-  if (panelEl.classList.contains('open')) { setMenu(false); return; }
+  if (e.detail === 0) return;
+  if (carveMode) {
+    const p = pickSnow(e.clientX, e.clientY);
+    if (p) carveAt(p);
+    return;
+  }
   handleSceneClick(e.clientX, e.clientY);
 });
 canvas.addEventListener('pointerleave', () => canvas.classList.remove('hot'));
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  stopOrbitHere();
   view.tDist = clamp(view.tDist * Math.exp(e.deltaY * 0.0011), D_MIN, D_MAX);
-  view.idle = 0;
 }, { passive: false });
 canvas.addEventListener('keydown', (e) => {
   const k = e.key;
+  const nav = k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown' || k === '+' || k === '=' || k === '-' || k === '_';
+  if (!nav) return;
+  stopOrbitHere();
   if (k === 'ArrowLeft') view.tAz += 0.08;
   else if (k === 'ArrowRight') view.tAz -= 0.08;
   else if (k === 'ArrowUp') view.tEl = clamp(view.tEl + 0.05, EL_MIN, EL_MAX);
   else if (k === 'ArrowDown') view.tEl = clamp(view.tEl - 0.05, EL_MIN, EL_MAX);
   else if (k === '+' || k === '=') view.tDist = clamp(view.tDist * 0.9, D_MIN, D_MAX);
   else if (k === '-' || k === '_') view.tDist = clamp(view.tDist / 0.9, D_MIN, D_MAX);
-  else return;
-  view.idle = 0;
   e.preventDefault();
 });
+
+// ===== 声音：WebAudio 实时合成（全部页面内合成，无外部资源） =====
+const SFX_LEN = {
+  ui_tick: 0.12, panel_open: 0.26, panel_close: 0.24, help_open: 0.4, help_close: 0.34,
+  snow_press: 0.26, snow_carve: 0.3, snow_gust: 0.95, roof_shed: 0.42,
+  roof_hit: 0.44, roof_slide: 1.65, roof_land: 1.05,
+  clump_land: 0.38, icicle_drop: 0.36, icicle_land: 0.5,
+  pine_shake: 1.2, pine_hit: 0.62, birds_flutter: 1.15, branch_crack: 0.78, branch_land: 0.5,
+  fire_ignite: 1.25, fire_crackle: 2.55, fire_snuff: 0.85,
+  window_light: 0.5, light_switch: 0.32, sled_slide: 2.25, sled_hit: 0.45,
+  snowman_build: 2.45, snowman_wobble: 0.7, smoke_puff: 1.4, stone_kick: 0.85, ball_roll: 1.85,
+  throw_swing: 0.32, ball_fly: 0.55,
+  impact_snow: 0.36, impact_packed: 0.44, impact_wood: 0.46, impact_stone: 0.46,
+  impact_glass: 1.15, impact_glass_broken: 0.42, window_restore: 0.9,
+  impact_chimney: 0.62, impact_metal: 1.55, impact_snowman: 0.62, impact_pine: 0.62,
+  fox_enter: 1.0, fox_leave: 1.0, fox_struck: 0.88,
+  rabbit_hop: 0.16, rabbit_stun: 0.48, rabbit_wake: 0.68,
+  meteor_whoosh: 1.5, meteor_rumble: 2.2, reset_sweep: 1.3, gust_start: 1.7,
+};
+const SFX_NAMES = Object.keys(SFX_LEN);
+const SFX_MASTER_GAIN = 3.8;
+const SFX_TRIM = {
+  ui_tick: 3.2, rabbit_hop: 4.5, fox_enter: 2.8, fox_leave: 2.8, clump_land: 2.8, fire_crackle: 2.6,
+  panel_open: 1.5, panel_close: 1.5, help_open: 1.4, help_close: 1.4, snow_press: 1.6, snow_carve: 1.6,
+  roof_shed: 2.2, roof_hit: 1.2, pine_hit: 1.5, pine_shake: 1.4, birds_flutter: 1.5, branch_crack: 1.8,
+  branch_land: 1.6, fire_ignite: 1.3, window_light: 1.6, light_switch: 1.4, sled_hit: 1.4, snowman_wobble: 2.2,
+  throw_swing: 1.9, ball_fly: 1.9, impact_packed: 1.8, impact_wood: 2.0, impact_glass_broken: 1.8,
+  impact_snowman: 1.6, impact_pine: 1.7, fox_struck: 1.3, rabbit_stun: 1.3, rabbit_wake: 1.5,
+  meteor_whoosh: 1.2, roof_slide: 1.1, roof_land: 1.2, ball_roll: 1.2, smoke_puff: 1.2, stone_kick: 1.3,
+  snow_gust: 1.4, gust_start: 1.2, sled_slide: 1.2, snowman_build: 1.2, reset_sweep: 1.1, impact_snow: 1.1,
+  impact_stone: 1.1, impact_chimney: 1.2, impact_glass: 1.0, impact_metal: 0.92,
+};
+const WIND_DUR = 2.6;
+function makeNoiseBuffer(ctx, srand) {
+  const sr = ctx.sampleRate, xf = Math.floor(sr * 0.16), N = Math.floor(sr * WIND_DUR);
+  const buf = ctx.createBuffer(2, N, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const raw = new Float32Array(N + xf);
+    for (let i = 0; i < N + xf; i++) raw[i] = srand() * 2 - 1;
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < N; i++) {
+      if (i < xf) {
+        const k = i / xf, w1 = Math.sqrt(k), w2 = Math.sqrt(1 - k);
+        d[i] = raw[i] * w1 + raw[N + i] * w2;
+      } else d[i] = raw[i];
+    }
+  }
+  return buf;
+}
+function makeCrackleBuffer(ctx, srand) {
+  const sr = ctx.sampleRate, len = 2.4, xf = Math.floor(sr * 0.1), N = Math.floor(sr * len);
+  const raw = new Float32Array(N + xf);
+  let lp = 0;
+  for (let i = 0; i < N + xf; i++) {
+    const w = srand() * 2 - 1;
+    lp += (w - lp) * 0.055;
+    raw[i] = lp * 0.2;
+  }
+  const pops = 46;
+  for (let k = 0; k < pops; k++) {
+    const pos = Math.floor(srand() * (N - Math.floor(sr * 0.12)));
+    const amp = 0.22 + srand() * 0.62, durS = Math.floor((0.008 + srand() * 0.028) * sr);
+    let prev = 0;
+    for (let j = 0; j < durS; j++) {
+      const w = srand() * 2 - 1;
+      const hp = w - prev * 0.6; prev = w;
+      raw[pos + j] += hp * amp * Math.exp(-j / (durS * 0.24));
+    }
+  }
+  let peak = 0.001;
+  for (let i = 0; i < N; i++) peak = Math.max(peak, Math.abs(raw[i]));
+  const norm = 0.82 / peak;
+  const buf = ctx.createBuffer(1, N, sr);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < N; i++) {
+    let v = raw[i];
+    if (i < xf) {
+      const k = i / xf;
+      v = raw[i] * Math.sqrt(k) + raw[N + i] * Math.sqrt(1 - k);
+    }
+    d[i] = v * norm;
+  }
+  return buf;
+}
+
+function makeSynth(ctx, dest, opts) {
+  const MAXV = 20;
+  let rs = ((opts && opts.seed) || ((Date.now() ^ Math.floor(Math.random() * 1e9)) >>> 0)) >>> 0;
+  const srand = () => { rs = (rs * 1664525 + 1013904223) >>> 0; return rs / 4294967296; };
+  const sr = (a, b) => a + (b - a) * srand();
+  const noiseBuf = makeNoiseBuffer(ctx, srand);
+  let crackleBuf = null;
+  const getCrackle = () => crackleBuf || (crackleBuf = makeCrackleBuffer(ctx, srand));
+  const voices = [];
+  const stats = { created: 0, disconnected: 0, peakVoices: 0, played: {}, dropped: 0 };
+
+  function vAdd(v, node) { v.nodes.push(node); stats.created++; return node; }
+  function finalize(v) {
+    if (v.done) return;
+    v.done = true;
+    for (const n of v.nodes) { try { n.disconnect(); } catch (e) {} }
+    stats.disconnected += v.nodes.length;
+    const i = voices.indexOf(v);
+    if (i >= 0) voices.splice(i, 1);
+  }
+  function stopVoice(v, fade) {
+    if (v.done) return;
+    const now = ctx.currentTime, f = Math.max(0.008, fade || 0.02);
+    try { v.out.gain.cancelScheduledValues(now); v.out.gain.setTargetAtTime(0.0001, now, f); } catch (e) {}
+    for (const s of v.srcs) { try { s.stop(now + f * 4); } catch (e) {} }
+    setTimeout(() => finalize(v), Math.max(45, f * 6000));
+  }
+  function vNew(o, t0, len) {
+    const live = voices.filter((x) => !x.done);
+    if (live.length >= MAXV) { stats.dropped++; return null; }
+    const v = { nodes: [], srcs: [], gains: [], done: false, start: t0, end: t0 + len + 0.06, out: null };
+    const out = ctx.createGain();
+    out.gain.value = (o && o.gain !== undefined ? o.gain : 1) * SFX_MASTER_GAIN;
+    vAdd(v, out);
+    v.out = out;
+    const pan = o && o.pan ? clamp(o.pan, -1, 1) : 0;
+    if (ctx.createStereoPanner && Math.abs(pan) > 0.01) {
+      const p = vAdd(v, ctx.createStereoPanner());
+      p.pan.value = pan;
+      out.connect(p); p.connect(dest);
+    } else out.connect(dest);
+    voices.push(v);
+    stats.peakVoices = Math.max(stats.peakVoices, voices.filter((x) => !x.done).length);
+    return v;
+  }
+  function eGain(v, at, dur, vol, attack, lin) {
+    const a = Math.max(0.005, attack === undefined ? 0.005 : attack);
+    const d = Math.max(dur, a + 0.025);
+    const g = vAdd(v, ctx.createGain());
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.linearRampToValueAtTime(Math.max(0.0002, vol), at + a);
+    if (lin) g.gain.linearRampToValueAtTime(0.0001, at + d);
+    else g.gain.exponentialRampToValueAtTime(Math.max(0.0001, vol * 0.0007), at + d);
+    v.gains.push(g);
+    return g;
+  }
+  function addFlt(v, at, dur, type, f0, q, f1) {
+    const f = vAdd(v, ctx.createBiquadFilter());
+    f.type = type;
+    f.frequency.setValueAtTime(Math.max(20, f0), at);
+    if (f1) f.frequency.exponentialRampToValueAtTime(Math.max(20, f1), at + Math.max(0.02, dur));
+    f.Q.value = q === undefined ? 0.8 : q;
+    return f;
+  }
+  function nz(v, bus, at, dur, o) {
+    o = o || {};
+    const s = vAdd(v, ctx.createBufferSource());
+    s.buffer = noiseBuf;
+    s.playbackRate.value = o.rate || 1;
+    let node = s;
+    if (o.type) { const f = addFlt(v, at, dur, o.type, o.f0 || 1200, o.q, o.f1); node.connect(f); node = f; }
+    const g = eGain(v, at, dur, o.vol === undefined ? 0.15 : o.vol, o.attack, o.lin);
+    node.connect(g); g.connect(bus);
+    const off = o.offset !== undefined ? o.offset : srand() * Math.max(0.01, WIND_DUR - 0.3);
+    s.start(at, off);
+    v.srcs.push(s);
+    return s;
+  }
+  function tn(v, bus, at, dur, freq, vol, o) {
+    o = o || {};
+    const osc = vAdd(v, ctx.createOscillator());
+    osc.type = o.type || 'sine';
+    osc.frequency.setValueAtTime(Math.max(20, freq), at);
+    if (o.to) osc.frequency.exponentialRampToValueAtTime(Math.max(20, o.to), at + Math.max(0.02, dur));
+    const g = eGain(v, at, dur, vol, o.attack, o.lin);
+    osc.connect(g); g.connect(bus);
+    osc.start(at);
+    v.srcs.push(osc);
+    return osc;
+  }
+  function bf(v, bus, at, dur, buffer, o) {
+    o = o || {};
+    const s = vAdd(v, ctx.createBufferSource());
+    s.buffer = buffer;
+    s.loop = !!o.loop;
+    s.playbackRate.value = o.rate || 1;
+    let node = s;
+    if (o.type) { const f = addFlt(v, at, dur, o.type, o.f0 || 900, o.q, o.f1); node.connect(f); node = f; }
+    const g = eGain(v, at, dur, o.vol === undefined ? 0.15 : o.vol, o.attack, o.lin);
+    node.connect(g); g.connect(bus);
+    s.start(at, o.offset || 0);
+    v.srcs.push(s);
+    return s;
+  }
+  function glassGrain(v, bus, at, freq, vol, dur) {
+    nz(v, bus, at, dur, { type: 'bandpass', f0: freq, q: 3.5, vol, attack: 0.004 });
+    tn(v, bus, at, dur * 0.85, freq * 1.62, vol * 0.45, { type: 'sine' });
+  }
+
+  function play(name, o) {
+    const len = SFX_LEN[name];
+    if (!len) return false;
+    o = o || {};
+    const t0 = o.when === undefined ? ctx.currentTime : o.when;
+    const v = vNew(o, t0, len);
+    if (!v) return false;
+    v.out.gain.value *= (SFX_TRIM[name] || 1);
+    const bus = v.out;
+    const R = (a, b) => sr(a, b);
+    const L = (at, dur) => Math.min(t0 + len + 0.02, at + dur);
+    switch (name) {
+      case 'ui_tick':
+        nz(v, bus, t0, 0.028, { type: 'bandpass', f0: R(1500, 2100), q: 1.4, vol: 0.07 });
+        tn(v, bus, t0, 0.035, R(480, 560), 0.022, { type: 'triangle', to: 360 });
+        break;
+      case 'panel_open':
+        nz(v, bus, t0, 0.17, { type: 'bandpass', f0: 780, f1: 1450, q: 0.8, vol: 0.075, attack: 0.02 });
+        tn(v, bus, t0 + 0.015, 0.1, 300, 0.028, { type: 'triangle', to: 440 });
+        nz(v, bus, t0 + 0.06, 0.04, { type: 'bandpass', f0: 1900, q: 1.5, vol: 0.035 });
+        break;
+      case 'panel_close':
+        nz(v, bus, t0, 0.15, { type: 'bandpass', f0: 1200, f1: 520, q: 0.8, vol: 0.065 });
+        tn(v, bus, t0 + 0.02, 0.08, 200, 0.03, { type: 'triangle', to: 130 });
+        break;
+      case 'help_open':
+        nz(v, bus, t0, 0.3, { type: 'bandpass', f0: 700, f1: 1300, q: 0.6, vol: 0.055, attack: 0.05 });
+        tn(v, bus, t0 + 0.02, 0.18, 165, 0.035, { type: 'triangle', to: 220 });
+        tn(v, bus, t0 + 0.08, 0.22, 620, 0.012, { to: 930 });
+        break;
+      case 'help_close':
+        nz(v, bus, t0, 0.24, { type: 'bandpass', f0: 1150, f1: 520, q: 0.7, vol: 0.05, attack: 0.015 });
+        tn(v, bus, t0 + 0.03, 0.16, 210, 0.028, { type: 'triangle', to: 140 });
+        break;
+      case 'snow_press':
+        nz(v, bus, t0, 0.16, { type: 'bandpass', f0: 2100, f1: 900, q: 0.75, vol: 0.18, attack: 0.004 });
+        nz(v, bus, t0 + 0.02, 0.09, { type: 'bandpass', f0: 3200, q: 1.1, vol: 0.06, attack: 0.004 });
+        break;
+      case 'snow_carve':
+        nz(v, bus, t0, 0.22, { type: 'bandpass', f0: R(1200, 1500), f1: R(1900, 2400), q: 0.7, vol: 0.15, attack: 0.018 });
+        nz(v, bus, t0 + 0.01, 0.12, { type: 'lowpass', f0: 520, q: 0.8, vol: 0.05 });
+        for (let i = 0; i < 4; i++) nz(v, bus, t0 + R(0.02, 0.2), 0.04, { type: 'bandpass', f0: R(2200, 3600), q: 1.3, vol: R(0.025, 0.05) });
+        break;
+      case 'snow_gust':
+        nz(v, bus, t0, 0.85, { type: 'bandpass', f0: 820, f1: 520, q: 0.55, vol: 0.065, attack: 0.24 });
+        nz(v, bus, t0 + 0.05, 0.7, { type: 'bandpass', f0: 2100, f1: 1500, q: 0.6, vol: 0.028, attack: 0.2 });
+        break;
+      case 'roof_shed':
+        nz(v, bus, t0, 0.28, { type: 'bandpass', f0: 1400, f1: 750, q: 0.7, vol: 0.085, attack: 0.012 });
+        for (let i = 0; i < 3; i++) nz(v, bus, t0 + R(0.03, 0.22), 0.05, { type: 'bandpass', f0: R(1600, 2800), q: 1.1, vol: R(0.02, 0.04) });
+        break;
+      case 'roof_hit':
+        nz(v, bus, t0, 0.24, { type: 'bandpass', f0: 1500, f1: 720, q: 0.6, vol: 0.22, attack: 0.004 });
+        nz(v, bus, t0, 0.16, { type: 'lowpass', f0: 240, q: 0.8, vol: 0.15 });
+        tn(v, bus, t0 + 0.02, 0.13, 135, 0.025, { type: 'triangle', to: 105 });
+        break;
+      case 'roof_slide':
+        tn(v, bus, t0, 0.28, 125, 0.035, { type: 'triangle', to: 88 });
+        nz(v, bus, t0 + 0.05, 1.5, { type: 'bandpass', f0: 430, f1: 820, q: 0.5, vol: 0.115, attack: 0.18 });
+        for (let i = 0; i < 14; i++) {
+          const at = t0 + 0.15 + R(0, 1.15);
+          nz(v, bus, at, R(0.08, 0.2), { type: 'bandpass', f0: R(650, 1600), q: 0.8, vol: R(0.025, 0.055), attack: 0.02 });
+        }
+        tn(v, bus, t0 + 0.35, 0.22, 165, 0.022, { type: 'triangle', to: 120 });
+        break;
+      case 'roof_land':
+        nz(v, bus, t0, 0.55, { type: 'lowpass', f0: 170, f1: 75, q: 0.9, vol: 0.42, attack: 0.01 });
+        nz(v, bus, t0 + 0.01, 0.34, { type: 'bandpass', f0: 850, f1: 380, q: 0.6, vol: 0.18, attack: 0.008 });
+        nz(v, bus, t0 + 0.08, 0.6, { type: 'bandpass', f0: 1900, q: 0.6, vol: 0.05, attack: 0.08 });
+        break;
+      case 'clump_land': {
+        const sz = clamp(o.size === undefined ? 0.09 : o.size, 0.03, 0.22);
+        const k = 0.55 + sz * 3.5;
+        nz(v, bus, t0, 0.16, { type: 'lowpass', f0: 300, f1: 120, q: 0.8, vol: 0.13 * k, attack: 0.004 });
+        nz(v, bus, t0, 0.2, { type: 'bandpass', f0: 1350, f1: 600, q: 0.7, vol: 0.1 * k, attack: 0.004 });
+        nz(v, bus, t0 + 0.015, 0.12, { type: 'bandpass', f0: 2400, q: 0.9, vol: 0.025 * k });
+        break;
+      }
+      case 'icicle_drop':
+        nz(v, bus, t0, 0.05, { type: 'highpass', f0: 2600, q: 0.7, vol: 0.09, attack: 0.004 });
+        tn(v, bus, t0, 0.13, R(3100, 3600), 0.035, { to: R(2300, 2700) });
+        tn(v, bus, t0 + 0.01, 0.16, R(4500, 5200), 0.022);
+        break;
+      case 'icicle_land':
+        nz(v, bus, t0, 0.2, { type: 'highpass', f0: 2800, q: 0.6, vol: 0.15, attack: 0.004 });
+        for (let i = 0; i < 5; i++) glassGrain(v, bus, t0 + R(0, 0.18), R(2600, 6200), R(0.028, 0.065), R(0.06, 0.14));
+        tn(v, bus, t0, 0.22, R(2600, 3300), 0.03);
+        break;
+      case 'pine_shake':
+        tn(v, bus, t0, 0.3, 150, 0.028, { type: 'triangle', to: 112 });
+        nz(v, bus, t0, 0.33, { type: 'bandpass', f0: 560, f1: 360, q: 1.0, vol: 0.065, attack: 0.02 });
+        nz(v, bus, t0 + 0.06, 0.9, { type: 'bandpass', f0: 1000, q: 0.55, vol: 0.065, attack: 0.08 });
+        for (let i = 0; i < 16; i++) {
+          const at = t0 + 0.08 + R(0, 0.9);
+          nz(v, bus, at, R(0.05, 0.12), { type: 'bandpass', f0: R(1500, 3200), q: 0.9, vol: R(0.025, 0.055), attack: 0.01 });
+        }
+        break;
+      case 'pine_hit':
+        nz(v, bus, t0, 0.22, { type: 'bandpass', f0: 1700, f1: 1100, q: 0.9, vol: 0.14, attack: 0.005 });
+        nz(v, bus, t0, 0.13, { type: 'lowpass', f0: 420, q: 0.8, vol: 0.08 });
+        for (let i = 0; i < 9; i++) nz(v, bus, t0 + R(0.02, 0.42), R(0.04, 0.1), { type: 'bandpass', f0: R(1500, 3300), q: 1.0, vol: R(0.03, 0.06), attack: 0.01 });
+        break;
+      case 'birds_flutter':
+        for (let i = 0; i < 9; i++) {
+          const at = t0 + R(0, 0.7), f = R(550, 1500);
+          nz(v, bus, at, R(0.04, 0.07), { type: 'bandpass', f0: f, q: 1.2, vol: R(0.03, 0.07), attack: 0.006 });
+        }
+        nz(v, bus, t0, 0.9, { type: 'bandpass', f0: 1300, q: 0.6, vol: 0.025, attack: 0.06 });
+        [0.05, 0.2, 0.34].forEach((d, i) => {
+          const f = [2700, 3200, 3600][i];
+          tn(v, bus, t0 + d, 0.07, f, 0.022, { type: 'triangle', to: f * 1.25 });
+          tn(v, bus, t0 + d + 0.075, 0.05, f * 1.2, 0.016, { type: 'triangle', to: f * 0.85 });
+        });
+        break;
+      case 'branch_crack':
+        nz(v, bus, t0, 0.045, { type: 'bandpass', f0: 1500, q: 3, vol: 0.16, attack: 0.004 });
+        tn(v, bus, t0, 0.1, 230, 0.05, { type: 'triangle', to: 105 });
+        for (let i = 0; i < 4; i++) nz(v, bus, t0 + R(0.02, 0.14), 0.04, { type: 'bandpass', f0: R(1200, 2400), q: 2, vol: R(0.03, 0.06) });
+        nz(v, bus, t0 + 0.04, 0.42, { type: 'bandpass', f0: 620, f1: 380, q: 0.7, vol: 0.038, attack: 0.05 });
+        break;
+      case 'branch_land':
+        nz(v, bus, t0, 0.14, { type: 'lowpass', f0: 520, q: 0.9, vol: 0.2, attack: 0.004 });
+        tn(v, bus, t0, 0.13, 140, 0.065, { type: 'triangle', to: 88 });
+        nz(v, bus, t0, 0.18, { type: 'bandpass', f0: 1100, f1: 650, q: 0.7, vol: 0.09 });
+        break;
+      case 'fire_ignite':
+        nz(v, bus, t0, 0.95, { type: 'bandpass', f0: 450, f1: 1300, q: 0.5, vol: 0.085, attack: 0.16 });
+        nz(v, bus, t0, 0.8, { type: 'lowpass', f0: 170, q: 0.7, vol: 0.06, attack: 0.12 });
+        for (let i = 0; i < 14; i++) nz(v, bus, t0 + R(0.15, 1.05), R(0.015, 0.045), { type: 'bandpass', f0: R(1800, 4600), q: 1.4, vol: R(0.02, 0.065), attack: 0.004 });
+        break;
+      case 'fire_crackle':
+        bf(v, bus, t0, 2.4, getCrackle(), { type: 'bandpass', f0: 900, q: 0.55, vol: 0.2, attack: 0.05 });
+        nz(v, bus, t0, 2.3, { type: 'lowpass', f0: 210, q: 0.7, vol: 0.04, attack: 0.1 });
+        break;
+      case 'fire_snuff':
+        nz(v, bus, t0, 0.65, { type: 'highpass', f0: 2300, f1: 800, q: 0.6, vol: 0.065, attack: 0.01 });
+        nz(v, bus, t0, 0.3, { type: 'lowpass', f0: 220, q: 0.8, vol: 0.07 });
+        for (let i = 0; i < 5; i++) nz(v, bus, t0 + R(0.05, 0.55), 0.03, { type: 'bandpass', f0: R(2000, 3800), q: 1.5, vol: R(0.02, 0.04) });
+        break;
+      case 'window_light':
+        nz(v, bus, t0, 0.08, { type: 'bandpass', f0: 720, q: 1.6, vol: 0.12, attack: 0.004 });
+        tn(v, bus, t0, 0.13, 170, 0.05, { type: 'triangle', to: 135 });
+        glassGrain(v, bus, t0 + 0.03, 2950, 0.035, 0.12);
+        glassGrain(v, bus, t0 + 0.075, 4300, 0.025, 0.1);
+        break;
+      case 'light_switch':
+        nz(v, bus, t0, 0.025, { type: 'highpass', f0: 2200, q: 0.8, vol: 0.11, attack: 0.004 });
+        tn(v, bus, t0, 0.04, 1180, 0.035, { type: 'triangle', to: 860 });
+        tn(v, bus, t0 + 0.01, 0.11, 1850, 0.016, { to: 2470 });
+        tn(v, bus, t0 + 0.01, 0.09, 2760, 0.01, { to: 3200 });
+        nz(v, bus, t0 + 0.03, 0.07, { type: 'lowpass', f0: 320, q: 1, vol: 0.055 });
+        break;
+      case 'sled_slide':
+        nz(v, bus, t0, 0.08, { type: 'lowpass', f0: 360, q: 1.2, vol: 0.08, attack: 0.004 });
+        nz(v, bus, t0 + 0.04, 2.05, { type: 'bandpass', f0: 780, f1: 520, q: 0.55, vol: 0.105, attack: 0.12 });
+        tn(v, bus, t0 + 0.08, 0.55, 175, 0.024, { type: 'triangle', to: 135 });
+        for (let i = 0; i < 16; i++) nz(v, bus, t0 + 0.1 + R(0, 1.85), R(0.05, 0.13), { type: 'bandpass', f0: R(900, 2100), q: 0.9, vol: R(0.018, 0.045), attack: 0.02 });
+        break;
+      case 'sled_hit':
+        tn(v, bus, t0, 0.11, 245, 0.07, { type: 'triangle', to: 148 });
+        nz(v, bus, t0, 0.09, { type: 'bandpass', f0: 430, q: 2.0, vol: 0.11, attack: 0.004 });
+        tn(v, bus, t0 + 0.03, 0.16, 165, 0.03, { type: 'triangle', to: 120 });
+        nz(v, bus, t0, 0.18, { type: 'bandpass', f0: 1600, q: 0.8, vol: 0.035 });
+        break;
+      case 'snowman_build':
+        [[0, 0.62], [0.9, 1.55], [1.72, 2.3]].forEach(([st, hit], i) => {
+          nz(v, bus, t0 + st, 0.5, { type: 'bandpass', f0: 560 + i * 120, f1: 880 + i * 130, q: 0.6, vol: 0.055 + i * 0.01, attack: 0.12 });
+          nz(v, bus, t0 + hit, 0.16, { type: 'lowpass', f0: 240, q: 0.8, vol: 0.12 + i * 0.04, attack: 0.005 });
+          nz(v, bus, t0 + hit, 0.17, { type: 'bandpass', f0: 1300, f1: 650, q: 0.7, vol: 0.07 + i * 0.02, attack: 0.005 });
+        });
+        break;
+      case 'snowman_wobble':
+        tn(v, bus, t0, 0.32, 165, 0.022, { type: 'triangle', to: 125 });
+        nz(v, bus, t0, 0.34, { type: 'bandpass', f0: 700, f1: 460, q: 0.7, vol: 0.055, attack: 0.04 });
+        for (let i = 0; i < 6; i++) nz(v, bus, t0 + R(0.02, 0.48), 0.05, { type: 'bandpass', f0: R(1400, 2800), q: 1.0, vol: R(0.018, 0.038) });
+        break;
+      case 'smoke_puff':
+        nz(v, bus, t0, 1.2, { type: 'bandpass', f0: 460, f1: 300, q: 0.7, vol: 0.085, attack: 0.16 });
+        nz(v, bus, t0 + 0.02, 0.9, { type: 'highpass', f0: 1800, q: 0.5, vol: 0.022, attack: 0.2 });
+        break;
+      case 'stone_kick':
+        tn(v, bus, t0, 0.09, 145, 0.1, { type: 'triangle', to: 86 });
+        nz(v, bus, t0, 0.06, { type: 'bandpass', f0: 620, q: 1.2, vol: 0.1, attack: 0.004 });
+        for (let i = 0; i < 4; i++) {
+          const at = t0 + 0.14 + i * 0.13 + R(-0.02, 0.02);
+          nz(v, bus, at, 0.05, { type: 'bandpass', f0: R(700, 1200), q: 1.2, vol: 0.045 - i * 0.008 });
+          tn(v, bus, at, 0.05, R(190, 250), 0.018, { type: 'triangle', to: R(120, 150) });
+        }
+        break;
+      case 'ball_roll':
+        nz(v, bus, t0, 1.75, { type: 'bandpass', f0: 320, f1: 520, q: 0.55, vol: 0.09, attack: 0.2 });
+        nz(v, bus, t0 + 0.05, 1.6, { type: 'lowpass', f0: 190, q: 0.7, vol: 0.075, attack: 0.2 });
+        for (let i = 0; i < 14; i++) nz(v, bus, t0 + R(0.05, 1.55), R(0.05, 0.11), { type: 'bandpass', f0: R(900, 1700), q: 0.9, vol: R(0.018, 0.04), attack: 0.02 });
+        break;
+      case 'throw_swing':
+        nz(v, bus, t0, 0.27, { type: 'bandpass', f0: 480, f1: 1150, q: 0.75, vol: 0.095, attack: 0.045 });
+        nz(v, bus, t0 + 0.01, 0.2, { type: 'lowpass', f0: 240, q: 0.7, vol: 0.035, attack: 0.04 });
+        break;
+      case 'ball_fly':
+        nz(v, bus, t0, 0.48, { type: 'bandpass', f0: 760, f1: 1150, q: 0.9, vol: 0.075, attack: 0.05 });
+        nz(v, bus, t0 + 0.04, 0.36, { type: 'bandpass', f0: 1700, q: 1.2, vol: 0.028, attack: 0.06 });
+        break;
+      case 'impact_snow':
+        nz(v, bus, t0, 0.24, { type: 'bandpass', f0: R(1900, 2300), f1: 900, q: 0.6, vol: 0.23, attack: 0.004 });
+        nz(v, bus, t0, 0.1, { type: 'lowpass', f0: 250, q: 0.7, vol: 0.075 });
+        nz(v, bus, t0 + 0.01, 0.09, { type: 'highpass', f0: 3000, q: 0.7, vol: 0.06, attack: 0.004 });
+        break;
+      case 'impact_packed':
+        nz(v, bus, t0, 0.22, { type: 'bandpass', f0: 1050, f1: 480, q: 0.85, vol: 0.19, attack: 0.004 });
+        nz(v, bus, t0, 0.15, { type: 'lowpass', f0: 190, q: 0.8, vol: 0.19 });
+        for (let i = 0; i < 4; i++) nz(v, bus, t0 + R(0, 0.09), 0.05, { type: 'bandpass', f0: R(1400, 2400), q: 1.2, vol: 0.04 });
+        break;
+      case 'impact_wood':
+        nz(v, bus, t0, 0.09, { type: 'lowpass', f0: 560, q: 1.1, vol: 0.15, attack: 0.004 });
+        tn(v, bus, t0, 0.13, 188, 0.055, { type: 'triangle', to: 132 });
+        tn(v, bus, t0 + 0.008, 0.085, 326, 0.03, { type: 'triangle', to: 255 });
+        nz(v, bus, t0, 0.045, { type: 'bandpass', f0: 1300, q: 1.8, vol: 0.05, attack: 0.004 });
+        break;
+      case 'impact_stone':
+        nz(v, bus, t0, 0.03, { type: 'highpass', f0: 2600, q: 0.8, vol: 0.14, attack: 0.004 });
+        nz(v, bus, t0, 0.09, { type: 'bandpass', f0: 1750, q: 2.2, vol: 0.11, attack: 0.004 });
+        tn(v, bus, t0, 0.16, 930, 0.03, { to: 890 });
+        tn(v, bus, t0, 0.2, 1490, 0.022, { to: 1450 });
+        tn(v, bus, t0, 0.09, 96, 0.06, { type: 'triangle', to: 70 });
+        break;
+      case 'impact_glass':
+        tn(v, bus, t0, 0.09, 150, 0.05, { type: 'triangle', to: 100 });
+        nz(v, bus, t0, 0.24, { type: 'highpass', f0: 2300, q: 0.7, vol: 0.19, attack: 0.004 });
+        nz(v, bus, t0, 0.16, { type: 'bandpass', f0: 650, q: 1.1, vol: 0.06 });
+        for (let i = 0; i < 22; i++) {
+          const at = t0 + R(0.01, 0.9), f = R(2400, 6600);
+          glassGrain(v, bus, at, f, R(0.025, 0.07), R(0.045, 0.13));
+        }
+        break;
+      case 'impact_glass_broken':
+        nz(v, bus, t0, 0.12, { type: 'bandpass', f0: 380, q: 1.1, vol: 0.12 });
+        tn(v, bus, t0, 0.11, 122, 0.05, { type: 'triangle', to: 88 });
+        glassGrain(v, bus, t0 + 0.03, 3100, 0.03, 0.1);
+        glassGrain(v, bus, t0 + 0.09, 4300, 0.02, 0.09);
+        break;
+      case 'window_restore':
+        [2650, 3350, 4250, 5100].forEach((f, i) => tn(v, bus, t0 + i * 0.07, 0.34, f, 0.018, { to: f * 0.99 }));
+        nz(v, bus, t0, 0.42, { type: 'bandpass', f0: 2100, q: 0.8, vol: 0.03, attack: 0.08 });
+        tn(v, bus, t0 + 0.16, 0.09, 210, 0.032, { type: 'triangle', to: 165 });
+        nz(v, bus, t0 + 0.16, 0.07, { type: 'bandpass', f0: 780, q: 1.5, vol: 0.05, attack: 0.004 });
+        break;
+      case 'impact_chimney':
+        nz(v, bus, t0, 0.12, { type: 'bandpass', f0: 520, q: 1.7, vol: 0.14, attack: 0.004 });
+        tn(v, bus, t0, 0.13, 150, 0.06, { type: 'triangle', to: 98 });
+        nz(v, bus, t0 + 0.02, 0.36, { type: 'highpass', f0: 2200, q: 0.6, vol: 0.04, attack: 0.04 });
+        for (let i = 0; i < 5; i++) nz(v, bus, t0 + R(0.02, 0.28), 0.04, { type: 'bandpass', f0: R(1100, 2200), q: 1.4, vol: R(0.02, 0.04) });
+        break;
+      case 'impact_metal':
+        nz(v, bus, t0, 0.035, { type: 'bandpass', f0: 2500, q: 1.6, vol: 0.12, attack: 0.004 });
+        [318, 566, 941, 1427, 2135, 2910, 3670].forEach((f, i) => {
+          const det = f * R(0.992, 1.008), dur = [1.4, 1.25, 1.08, 0.9, 0.72, 0.55, 0.4][i];
+          tn(v, bus, t0, dur, det, [0.04, 0.038, 0.04, 0.038, 0.034, 0.028, 0.02][i]);
+          tn(v, bus, t0 + 0.008, dur * 0.8, det * 2.71, 0.011);
+        });
+        tn(v, bus, t0, 0.1, 125, 0.045, { type: 'triangle', to: 95 });
+        break;
+      case 'impact_snowman':
+        nz(v, bus, t0, 0.16, { type: 'lowpass', f0: 340, q: 0.85, vol: 0.22, attack: 0.004 });
+        nz(v, bus, t0, 0.17, { type: 'bandpass', f0: 1500, f1: 850, q: 0.7, vol: 0.13, attack: 0.004 });
+        tn(v, bus, t0 + 0.02, 0.25, 182, 0.026, { type: 'triangle', to: 138 });
+        break;
+      case 'impact_pine':
+        nz(v, bus, t0, 0.24, { type: 'bandpass', f0: 1850, f1: 1250, q: 0.95, vol: 0.14, attack: 0.005 });
+        nz(v, bus, t0, 0.11, { type: 'lowpass', f0: 390, q: 0.8, vol: 0.07 });
+        for (let i = 0; i < 8; i++) nz(v, bus, t0 + R(0.02, 0.46), R(0.04, 0.09), { type: 'bandpass', f0: R(1600, 3500), q: 1.1, vol: R(0.025, 0.055), attack: 0.01 });
+        break;
+      case 'fox_enter':
+        for (let i = 0; i < 4; i++) nz(v, bus, t0 + 0.06 + i * 0.24 + R(-0.02, 0.02), 0.06, { type: 'bandpass', f0: R(1100, 1500), q: 0.8, vol: 0.028 });
+        nz(v, bus, t0 + 0.1, 0.6, { type: 'bandpass', f0: 3000, q: 0.6, vol: 0.012, attack: 0.12 });
+        break;
+      case 'fox_leave':
+        for (let i = 0; i < 4; i++) nz(v, bus, t0 + 0.04 + i * 0.22, 0.06, { type: 'bandpass', f0: R(1000, 1400), q: 0.8, vol: 0.028 * (1 - i * 0.22) });
+        nz(v, bus, t0 + 0.1, 0.6, { type: 'bandpass', f0: 2400, q: 0.6, vol: 0.012 * 0.7, attack: 0.12 });
+        break;
+      case 'fox_struck':
+        nz(v, bus, t0, 0.14, { type: 'bandpass', f0: 900, f1: 1900, q: 4.5, vol: 0.1, attack: 0.008 });
+        tn(v, bus, t0, 0.13, 560, 0.045, { type: 'triangle', to: 940 });
+        tn(v, bus, t0 + 0.12, 0.15, 880, 0.028, { type: 'triangle', to: 430 });
+        for (let i = 0; i < 7; i++) nz(v, bus, t0 + 0.08 + i * 0.08 + R(-0.015, 0.015), 0.055, { type: 'bandpass', f0: R(1000, 1700), q: 0.8, vol: 0.04 * (1 - i * 0.08) });
+        break;
+      case 'rabbit_hop':
+        nz(v, bus, t0, 0.06, { type: 'bandpass', f0: R(1500, 1950), q: 0.9, vol: 0.05, attack: 0.004 });
+        nz(v, bus, t0, 0.05, { type: 'lowpass', f0: 280, q: 0.7, vol: 0.028 });
+        break;
+      case 'rabbit_stun':
+        nz(v, bus, t0, 0.16, { type: 'bandpass', f0: 1600, f1: 800, q: 0.7, vol: 0.13, attack: 0.004 });
+        nz(v, bus, t0, 0.1, { type: 'lowpass', f0: 260, q: 0.8, vol: 0.08 });
+        tn(v, bus, t0 + 0.015, 0.17, 1500, 0.03, { type: 'triangle', to: 820 });
+        break;
+      case 'rabbit_wake':
+        for (let i = 0; i < 7; i++) nz(v, bus, t0 + R(0, 0.45), 0.05, { type: 'bandpass', f0: R(1500, 3000), q: 1.0, vol: R(0.02, 0.045) });
+        nz(v, bus, t0 + 0.05, 0.16, { type: 'lowpass', f0: 290, q: 0.8, vol: 0.055, attack: 0.02 });
+        break;
+      case 'meteor_whoosh':
+        nz(v, bus, t0 + 0.05, 1.15, { type: 'bandpass', f0: 1100, f1: 2700, q: 1.1, vol: 0.07, attack: 0.22 });
+        nz(v, bus, t0 + 0.42, 0.55, { type: 'bandpass', f0: 2300, f1: 850, q: 1.0, vol: 0.035, attack: 0.14 });
+        for (let i = 0; i < 8; i++) glassGrain(v, bus, t0 + R(0.25, 1.15), R(2600, 5200), R(0.008, 0.018), R(0.05, 0.11));
+        break;
+      case 'meteor_rumble':
+        nz(v, bus, t0, 2.05, { type: 'lowpass', f0: 92, f1: 58, q: 0.9, vol: 0.17, attack: 0.28 });
+        tn(v, bus, t0, 1.3, 46, 0.035, { to: 34, attack: 0.25 });
+        nz(v, bus, t0 + 0.1, 1.3, { type: 'bandpass', f0: 180, q: 0.7, vol: 0.05, attack: 0.3 });
+        break;
+      case 'reset_sweep':
+        nz(v, bus, t0, 1.05, { type: 'bandpass', f0: 950, f1: 340, q: 0.5, vol: 0.115, attack: 0.1 });
+        nz(v, bus, t0 + 0.1, 0.95, { type: 'lowpass', f0: 190, q: 0.7, vol: 0.075, attack: 0.15 });
+        nz(v, bus, t0 + 0.85, 0.32, { type: 'bandpass', f0: 1200, f1: 650, q: 0.6, vol: 0.055, attack: 0.04 });
+        break;
+      case 'gust_start':
+        nz(v, bus, t0, 1.6, { type: 'bandpass', f0: 470, f1: 900, q: 0.55, vol: 0.09, attack: 0.3 });
+        nz(v, bus, t0 + 0.05, 1.5, { type: 'lowpass', f0: 175, q: 0.8, vol: 0.075, attack: 0.3 });
+        nz(v, bus, t0 + 0.25, 1.15, { type: 'bandpass', f0: 1800, f1: 1200, q: 0.6, vol: 0.03, attack: 0.3 });
+        break;
+      default:
+        finalize(v);
+        return false;
+    }
+    if (!v.srcs.length) { finalize(v); return false; }
+    for (const s of v.srcs) { try { s.stop(v.end); } catch (e) {} }
+    v.srcs[v.srcs.length - 1].onended = () => finalize(v);
+    stats.played[name] = (stats.played[name] || 0) + 1;
+    return true;
+  }
+
+  return {
+    play, getCrackle, noiseBuf,
+    active: () => voices.filter((x) => !x.done).length,
+    stopAll: (fade) => { for (const v of voices.slice()) stopVoice(v, fade === undefined ? 0.03 : fade); },
+    counts: () => ({ created: stats.created, disconnected: stats.disconnected, liveNodes: stats.created - stats.disconnected, active: voices.filter((x) => !x.done).length, peak: stats.peakVoices, dropped: stats.dropped, played: Object.assign({}, stats.played) }),
+    _stats: stats, _voices: voices,
+  };
+}
+
+function windLevels(gs, heavy, t) {
+  const h = heavy ? 1 : 0;
+  const m1 = 0.86 + 0.10 * Math.sin(t * 0.73) + 0.04 * Math.sin(t * 1.71 + 1.2);
+  const m2 = 0.84 + 0.12 * Math.sin(t * 0.49 + 0.7) + 0.04 * Math.sin(t * 1.33 + 2.0);
+  const WG = 4.4;
+  return {
+    air: (0.024 + gs * 0.062) * m1 * (1 + h * 0.12) * WG,
+    low: (0.017 + gs * 0.145) * m2 * (1 + h * 0.10) * WG,
+    high: (0.0045 + gs * 0.022) * (0.8 + 0.2 * Math.sin(t * 0.93 + 2.1)) * WG,
+    airF: 430 + gs * 20 + h * 35,
+    lowF: 178 - gs * 46,
+    highF: 1400 + gs * 450,
+  };
+}
+function buildWind(ctx, dest, noiseBuf) {
+  const layers = [
+    { type: 'bandpass', key: 'air', fkey: 'airF', q: 0.45, off: 0 },
+    { type: 'bandpass', key: 'low', fkey: 'lowF', q: 0.75, off: 0.83 },
+    { type: 'bandpass', key: 'high', fkey: 'highF', q: 0.6, off: 1.61 },
+  ].map((l) => {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf; src.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = l.type; f.Q.value = l.q; f.frequency.value = 500;
+    const g = ctx.createGain(); g.gain.value = 0.0001;
+    src.connect(f); f.connect(g); g.connect(dest);
+    return { src, f, g, key: l.key, fkey: l.fkey, off: l.off };
+  });
+  let started = false;
+  return {
+    layers,
+    start() {
+      if (started) return;
+      started = true;
+      for (const l of layers) l.src.start(0, l.off);
+    },
+    set(gs, heavy, t, instant) {
+      const lv = windLevels(gs, heavy, t);
+      const now = ctx.currentTime;
+      for (const l of layers) {
+        const v = lv[l.key], f = lv[l.fkey];
+        if (instant) { l.g.gain.value = v; l.f.frequency.value = f; }
+        else {
+          l.g.gain.setTargetAtTime(v, now, 0.09);
+          l.f.frequency.setTargetAtTime(f, now, 0.12);
+        }
+      }
+      return lv;
+    },
+    schedule(gs, heavy, dur) {
+      const N = 160, curve = {};
+      for (const l of layers) {
+        curve[l.key] = new Float32Array(N);
+        curve[l.fkey] = new Float32Array(N);
+      }
+      const lv0 = windLevels(gs, heavy, 0);
+      for (let i = 0; i < N; i++) {
+        const t = i / (N - 1) * dur;
+        const lv = windLevels(gs, heavy, t);
+        const fade = Math.min(1, t / 0.25) * Math.min(1, (dur - t) / 0.3);
+        for (const l of layers) {
+          curve[l.key][i] = Math.max(0.0001, lv[l.key] * (0.35 + 0.65 * fade));
+          curve[l.fkey][i] = lv[l.fkey];
+        }
+      }
+      for (const l of layers) {
+        l.g.gain.setValueAtTime(0.0001, 0);
+        l.g.gain.setValueCurveAtTime(curve[l.key], 0, dur);
+        l.f.frequency.setValueCurveAtTime(curve[l.fkey], 0, dur);
+      }
+    },
+    stop() {
+      for (const l of layers) { try { l.src.stop(); } catch (e) {} try { l.src.disconnect(); l.f.disconnect(); l.g.disconnect(); } catch (e) {} }
+    },
+  };
+}
+
+const audio = (() => {
+  let ctx = null, master = null, comp = null, synth = null, wind = null;
+  let enabled = true, unlocked = false;
+  let fireLoop = null, fireState = { level: 0, x: 0, z: 0 }, fireSetMs = 0, fireApplied = -1;
+  let lastWind = { gs: 0, heavy: false, t: -1 }, windWait = 0;
+  const log = [];
+  const counts = {};
+  const soundBtnEl = document.getElementById('soundBtn');
+  function syncBtn() {
+    if (!soundBtnEl) return;
+    soundBtnEl.setAttribute('aria-pressed', String(enabled));
+    soundBtnEl.textContent = enabled ? '声音·开' : '声音·关';
+    soundBtnEl.setAttribute('aria-label', enabled ? '声音已开启，点击关闭' : '声音已关闭，点击开启');
+    soundBtnEl.title = enabled ? '声音：开（点击关闭）' : '声音：关（点击开启）';
+  }
+  function makeWind() {
+    if (!ctx || wind) return;
+    wind = buildWind(ctx, master, synth.noiseBuf);
+    wind.start();
+    wind.set(gust.active ? gust.strength : 0, heavy, simTime, true);
+  }
+  function ensure() {
+    if (ctx) { if (!wind) makeWind(); return true; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { enabled = false; syncBtn(); return false; }
+    try {
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = enabled ? 0.85 : 0.0001;
+      comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 5;
+      comp.attack.value = 0.004; comp.release.value = 0.16;
+      master.connect(comp); comp.connect(ctx.destination);
+      synth = makeSynth(ctx, master);
+      makeWind();
+      return true;
+    } catch (e) {
+      ctx = null; master = null; comp = null; synth = null; wind = null;
+      return false;
+    }
+  }
+  function panFor(pos) {
+    if (!pos) return { pan: 0, gain: 1 };
+    camera.updateMatrixWorld();
+    const ex = pos.x - camera.position.x, ey = (pos.y || 0) - camera.position.y, ez = pos.z - camera.position.z;
+    const d = Math.hypot(ex, ey, ez) || 0.001;
+    const rx = camera.matrixWorld.elements[0], ry = camera.matrixWorld.elements[1], rz = camera.matrixWorld.elements[2];
+    const pan = clamp((ex * rx + ey * ry + ez * rz) / d * 0.82, -0.85, 0.85);
+    const gain = clamp(1 / (1 + Math.max(0, d - 3) * 0.045), 0.32, 1);
+    return { pan, gain };
+  }
+  function unlock() {
+    if (!enabled || unlocked) {
+      if (enabled && ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+      return;
+    }
+    if (!ensure()) return;
+    unlocked = true;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (!wind) makeWind();
+    if (wind) wind.set(gust.active ? gust.strength : 0, heavy, simTime, true);
+    syncBtn();
+  }
+  function playSfx(name, pos, opts) {
+    if (!enabled || !unlocked || !ctx || !synth) return false;
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const len = SFX_LEN[name];
+    if (!len) return false;
+    opts = opts || {};
+    const pi = pos ? panFor(pos) : { pan: 0, gain: 1 };
+    const o = Object.assign({}, opts, {
+      when: ctx.currentTime + 0.006 + (opts.delay || 0),
+      pan: opts.pan !== undefined ? opts.pan : pi.pan,
+      gain: (opts.gain === undefined ? 1 : opts.gain) * pi.gain,
+    });
+    const ok = synth.play(name, o);
+    if (ok) {
+      counts[name] = (counts[name] || 0) + 1;
+      log.push({ name, pan: +o.pan.toFixed(2), gain: +o.gain.toFixed(2), t: +simTime.toFixed(2) });
+      if (log.length > 120) log.shift();
+    }
+    return ok;
+  }
+  const throttles = {};
+  function playThrottled(key, intervalMs, name, pos, opts) {
+    if (!enabled || !unlocked || !ctx) return false;
+    const now = performance.now();
+    if (throttles[key] && now - throttles[key] < intervalMs) return false;
+    throttles[key] = now;
+    return playSfx(name, pos, opts);
+  }
+  function startFireLoop() {
+    if (!ctx || !enabled || fireLoop) return;
+    try {
+      const gain = ctx.createGain(); gain.gain.value = 0.0001;
+      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+      const p = panFor({ x: fireState.x, y: 0.6, z: fireState.z });
+      if (pan) pan.pan.value = p.pan;
+      const crack = ctx.createBufferSource(); crack.buffer = synth.getCrackle(); crack.loop = true;
+      const cf = ctx.createBiquadFilter(); cf.type = 'bandpass'; cf.frequency.value = 900; cf.Q.value = 0.55;
+      const cg = ctx.createGain(); cg.gain.value = 0.0001;
+      crack.connect(cf); cf.connect(cg); cg.connect(gain);
+      const roar = ctx.createBufferSource(); roar.buffer = synth.noiseBuf; roar.loop = true;
+      const rf = ctx.createBiquadFilter(); rf.type = 'lowpass'; rf.frequency.value = 210; rf.Q.value = 0.7;
+      const rg = ctx.createGain(); rg.gain.value = 0.0001;
+      roar.connect(rf); rf.connect(rg); rg.connect(gain);
+      if (pan) { gain.connect(pan); pan.connect(master); } else gain.connect(master);
+      crack.start(0, 0.0); roar.start(0, 1.1);
+      fireLoop = { gain, pan, crack, roar, cf, rf, cg, rg };
+    } catch (e) { fireLoop = null; }
+  }
+  function stopFireLoop(fade) {
+    fireApplied = -1; fireSetMs = 0;
+    if (!fireLoop) return;
+    const f = fireLoop; fireLoop = null;
+    const now = ctx ? ctx.currentTime : 0, d = Math.max(0.02, fade === undefined ? 0.05 : fade);
+    try { f.gain.gain.cancelScheduledValues(now); f.gain.gain.setTargetAtTime(0.0001, now, d); } catch (e) {}
+    setTimeout(() => {
+      for (const n of [f.crack, f.roar, f.gain, f.pan, f.cf, f.rf, f.cg, f.rg]) { try { n && n.disconnect(); } catch (e) {} }
+      try { f.crack.stop(); f.roar.stop(); } catch (e) {}
+    }, Math.ceil(d * 6000) + 60);
+  }
+  function setFire(level, x, z) {
+    fireState.level = level; fireState.x = x; fireState.z = z;
+    if (!enabled || !unlocked || !ctx) { if (fireLoop) stopFireLoop(0.03); return; }
+    if (level <= 0.004) { stopFireLoop(0.06); return; }
+    const existed = !!fireLoop;
+    if (!fireLoop) startFireLoop();
+    if (!fireLoop) return;
+    const tms = performance.now();
+    if (existed && Math.abs(level - fireApplied) < 0.02 && tms - fireSetMs < 120) return;
+    fireApplied = level; fireSetMs = tms;
+    const now = ctx.currentTime;
+    try {
+      fireLoop.gain.gain.setTargetAtTime(0.9, now, 0.08);
+      fireLoop.cg.gain.setTargetAtTime(0.6 * level, now, 0.1);
+      fireLoop.rg.gain.setTargetAtTime(0.15 * level, now, 0.14);
+      fireLoop.cf.frequency.setTargetAtTime(820 + level * 180, now, 0.2);
+    } catch (e) {}
+  }
+  function updateWind(gs, h, t) {
+    if (!ctx || !wind) return;
+    if (windWait > 0.05) return;
+    const now = ctx.currentTime;
+    if (Math.abs(gs - lastWind.gs) < 0.012 && h === lastWind.heavy && lastWind.t >= 0 && now - lastWind.t < 0.12) return;
+    wind.set(gs, h, t, false);
+    lastWind = { gs, heavy: h, t: now };
+  }
+  function stopTransient() {
+    // 清空所有一次性余音与火塘循环（铺平雪地 / 关闭声音）
+    if (synth) synth.stopAll(0.025);
+    stopFireLoop(0.03);
+  }
+  function setEnabled(v) {
+    enabled = !!v;
+    syncBtn();
+    if (!enabled) {
+      if (synth) synth.stopAll(0.02);
+      stopFireLoop(0.025);
+      if (wind) { wind.stop(); wind = null; }
+      if (master && ctx) {
+        try { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.03); } catch (e) {}
+      }
+      return;
+    }
+    unlock();
+    if (master && ctx) {
+      try { master.gain.cancelScheduledValues(ctx.currentTime); master.gain.setTargetAtTime(0.85, ctx.currentTime, 0.04); } catch (e) {}
+    }
+    if (!wind) makeWind();
+    if (wind) wind.set(gust.active ? gust.strength : 0, heavy, simTime, true);
+    if (fireState.level > 0.004) setFire(fireState.level, fireState.x, fireState.z);
+  }
+  // 离线渲染：供自动化测试逐类渲染（OfflineAudioContext）
+  async function renderOffline(name, opts) {
+    opts = opts || {};
+    const sr = 44100, dur = name === 'wind_calm' || name === 'wind_gust' ? (opts.dur || 4.0) : (SFX_LEN[name] || 0.5) + 0.25;
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const oc = new OAC(2, Math.ceil(sr * dur), sr);
+    const om = oc.createGain(); om.gain.value = 0.85;
+    const comp = oc.createDynamicsCompressor();
+    comp.threshold.value = -10; comp.knee.value = 12; comp.ratio.value = 5; comp.attack.value = 0.004; comp.release.value = 0.16;
+    om.connect(comp); comp.connect(oc.destination);
+    if (name === 'wind_calm' || name === 'wind_gust') {
+      const s2 = makeSynth(oc, om, { seed: 987654321 });
+      const w = buildWind(oc, om, s2.noiseBuf);
+      w.start();
+      w.schedule(name === 'wind_gust' ? (opts.gs === undefined ? 1 : opts.gs) : (opts.gs || 0), !!opts.heavy, dur);
+      const buf = await oc.startRendering();
+      return { sr, dur, L: buf.getChannelData(0), R: buf.getChannelData(1) };
+    }
+    const syn = makeSynth(oc, om, { seed: opts.seed || 24681357 });
+    const ok = syn.play(name, { when: 0, gain: opts.gain === undefined ? 1 : opts.gain, pan: opts.pan === undefined ? 0 : opts.pan, size: opts.size });
+    if (!ok) throw new Error('no such sfx: ' + name);
+    const buf = await oc.startRendering();
+    return { sr, dur, L: buf.getChannelData(0), R: buf.getChannelData(1) };
+  }
+  syncBtn();
+  return {
+    unlock, sfx: playSfx, throttled: playThrottled,
+    setEnabled, isEnabled: () => enabled, isUnlocked: () => unlocked,
+    updateWind, setFire, stopFire: () => { fireState.level = 0; stopFireLoop(0.04); }, stopTransient,
+    counts: () => Object.assign({}, counts), log: () => log.slice(),
+    renderOffline,
+    debug: () => ({
+      enabled, unlocked, ctx: !!ctx, state: ctx ? ctx.state : 'none', sampleRate: ctx ? ctx.sampleRate : 0,
+      master: master ? +master.gain.value.toFixed(3) : null,
+      voices: synth ? synth.active() : 0, counts: synth ? synth.counts() : null,
+      loops: { wind: !!wind, fire: !!fireLoop }, fireLevel: fireState.level,
+      wind: wind ? windLevels(gust.active ? gust.strength : 0, heavy, simTime) : null,
+      gustStrength: gust.strength, heavy,
+    }),
+    _windLevels: windLevels,
+    _names: SFX_NAMES, _len: SFX_LEN,
+  };
+})();
+function sfxC(lx, ly, lz) {
+  const v = new THREE.Vector3(lx, ly, lz);
+  cabin.localToWorld(v);
+  return v;
+}
 
 // ---------- HUD ----------
 const throwBtn = document.getElementById('throwBtn');
@@ -5796,6 +6769,14 @@ const helpBtn = document.getElementById('helpBtn');
 const helpEl = document.getElementById('help');
 const helpClose = document.getElementById('helpClose');
 const helpDone = document.getElementById('helpDone');
+const soundBtn = document.getElementById('soundBtn');
+window.addEventListener('pointerdown', () => audio.unlock(), { capture: true, passive: true });
+window.addEventListener('keydown', () => audio.unlock(), { capture: true, passive: true });
+if (soundBtn) soundBtn.addEventListener('click', () => {
+  const on = !audio.isEnabled();
+  audio.setEnabled(on);
+  if (on) audio.sfx('ui_tick');
+});
 const hintDesk = document.querySelector('.hint .desk-only');
 const hintTouch = document.querySelector('.hint .touch-only');
 const HINT_DESK = '拖动环视 · 滚轮缩放 · 点物件互动';
@@ -5856,6 +6837,7 @@ let menuTimer = 0;
 function setMenu(open) {
   clearTimeout(menuTimer);
   if (open) {
+    if (!panelEl.classList.contains('open')) audio.sfx('panel_open');
     panelEl.classList.remove('closing');
     panelEl.classList.add('open');
     menuBtn.setAttribute('aria-expanded', 'true');
@@ -5863,6 +6845,7 @@ function setMenu(open) {
   }
   menuBtn.setAttribute('aria-expanded', 'false');
   if (!panelEl.classList.contains('open')) return;
+  audio.sfx('panel_close');
   panelEl.classList.remove('open');
   if (REDUCED) { panelEl.classList.remove('closing'); return; }
   panelEl.classList.add('closing');
@@ -5885,7 +6868,9 @@ function setHelp(open) {
     void helpEl.offsetWidth; // 让过渡从隐藏态起步
     helpEl.classList.add('open');
     helpClose.focus({ preventScroll: true });
+    audio.sfx('help_open');
   } else {
+    audio.sfx('help_close');
     for (const el of inertEls) el.inert = false;
     helpEl.classList.remove('open');
     helpTimer = setTimeout(() => { if (!helpOpen) helpEl.hidden = true; }, 300);
@@ -5913,12 +6898,14 @@ document.querySelectorAll('[data-event]').forEach((btn) => {
   });
 });
 throwBtn.addEventListener('click', () => {
+  audio.sfx('ui_tick');
   setThrow(!throwMode);
   setStatus(throwMode
     ? '扔雪球模式已打开：点场景只投掷雪球。'
     : '扔雪球模式已关闭：恢复点物件互动。', 3.2);
 });
 carveBtn.addEventListener('click', () => {
+  audio.sfx('ui_tick');
   setCarve(!carveMode);
   setStatus(carveMode ? '在雪地上拖动，指尖划出雪沟。' : '轻点场景：点雪地只留浅印，点物件互动。', 3.2);
 });
@@ -5927,10 +6914,12 @@ carveExitBtn.addEventListener('click', () => {
   setStatus('已退出划雪，可以拖镜头、点物件互动了。', 3);
 });
 pauseBtn.addEventListener('click', () => {
+  audio.sfx('ui_tick');
   setPaused(!paused);
   setStatus(paused ? '小院停住了，点物件可继续。' : '小院又动起来啦。', 2.6);
 });
 snowBtn.addEventListener('click', () => {
+  audio.sfx('ui_tick');
   if (paused) setPaused(false);
   setHeavy(!heavy);
 });
@@ -5966,6 +6955,7 @@ function clearActiveEvents() {
   resetSled();
   resetIcicles();
   stopMeteor();
+  audio.stopTransient();
   pCount = 0;
   sprayGeo.setDrawRange(0, 0);
 }
@@ -5981,6 +6971,7 @@ resetBtn.addEventListener('click', () => {
   ROOF.slab.position.copy(ROOF.slabBase);
   syncSnowmanChip();
   setStatus('雪地已重新铺平。', 3);
+  audio.sfx('reset_sweep', null, { gain: 0.9 });
 });
 helpBtn.addEventListener('click', () => setHelp(!helpOpen));
 helpClose.addEventListener('click', () => setHelp(false));
@@ -5988,13 +6979,6 @@ if (helpDone) helpDone.addEventListener('click', () => setHelp(false));
 helpEl.addEventListener('click', (e) => {
   if (e.target === helpEl) setHelp(false);
 });
-// 点面板外收起面板；若点在画面上，吞掉这一次场景轻点
-document.addEventListener('pointerdown', (e) => {
-  if (!panelEl.classList.contains('open')) return;
-  if (panelEl.contains(e.target) || menuBtn.contains(e.target)) return;
-  setMenu(false);
-  if (e.target === canvas) panelDismissTap = true;
-}, true);
 document.addEventListener('keydown', (e) => {
   if (helpOpen && e.key === 'Tab') {
     const items = [...helpEl.querySelectorAll('button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])')];
@@ -6050,6 +7034,7 @@ function step(dt) {
   updateRoof(dt);
   updateIcicles(dt);
   updateGust(dt);
+  audio.updateWind(gust.active ? gust.strength : 0, heavy, simTime);
   updateSnowShed(dt);
   updateWindows(dt);
   updateRabbit(dt, simTime);
@@ -6118,7 +7103,7 @@ buildSledPath();
 resetSled();
 
 if (query.has('debug')) {
-  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn };
+  window.__snow = { field, view, step, render, updateCamera, throwBall, pickSnow, triggerEvent, setPaused, setHeavy, setLights, setMenu, setHelp, setThrow, setCarve, hitScene, handleSceneClick, aimTarget, probeObjects, impactBall, meteor, sled, icicles, startMeteor, pokeSled, dropIcicles, windows, shards, snowShed, startFox, endFox, startGust, pKind, pPos, pVel, rabbit, spawnRabbit, resetRabbit, pokeRabbit, rabbitSiteOk, thrown, ballHits, decals, lamp, throwMode: () => throwMode, isThrowMode: () => throwMode, isHelpOpen: () => helpOpen, isMenuOpen: () => panelEl.classList.contains('open'), nextAuto: () => nextAuto, foxNextAt: () => foxNextAt, isFoxIntroShown: () => foxIntroShown, snowState: () => ({ heavy, paint: flakes.geometry.drawRange.count, fall: flakeUniforms.uFall.value, size: flakeUniforms.uSize.value, bx: wind.bx, bz: wind.bz }), clearActiveEvents, THREE, scene, camera, renderer, fox, ball, roof, gust, snowman, fire, fight, birds, stones, chimney, pines, cabin, ROOF, chimneyTop, lampPos: { x: LAMP.x, z: LAMP.z, y: lampY }, hill: { x: HILL_X, z: HILL_Z }, pCount: () => pCount, isLightsOn: () => lightsOn, simTime: () => simTime, audio, sfxC };
 }
 
 if (COVER) {
