@@ -4472,7 +4472,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   var PLUME_N = 36, PUFF_N = 128, FLASH_N = 10, FOUNT_N = 16, TRAIL_N = 9, ROCK_N = 32;
-  var SHARD_N = 72, FLAME_N = 36, RING_N = 5, BURN_N = 6;
+  var SHARD_N = 72, FLAME_N = 96, RING_N = 5, BURN_N = 14, SINK_N = 14;
+  var sinkers = [], sinkCursor = 0;
   var volFx = pointCloud(PLUME_N + PUFF_N, mistTex, THREE.NormalBlending, true);
   var volFire = pointCloud(ROCK_N * (TRAIL_N + 1) + FLASH_N + FOUNT_N + FLAME_N, glowTex, THREE.AdditiveBlending, false);
   var plume = [], puffs = [], flashes = [], fountain = [], rocks = [], shards = [], flames = [], rings = [], burns = [];
@@ -4649,76 +4650,180 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   })();
+  var craterTex = (function () {
+    var c = document.createElement('canvas'); c.width = c.height = 256;
+    var x = c.getContext('2d'), cx = 128, cy = 128;
+    var gr = x.createRadialGradient(cx, cy, 8, cx, cy, 126);
+    gr.addColorStop(0, 'rgba(58,26,14,0.98)'); gr.addColorStop(0.32, 'rgba(34,22,18,0.97)');
+    gr.addColorStop(0.62, 'rgba(26,20,18,0.96)'); gr.addColorStop(0.84, 'rgba(38,31,26,0.78)');
+    gr.addColorStop(1, 'rgba(30,24,20,0)');
+    x.fillStyle = gr; x.fillRect(0, 0, 256, 256);
+    // clods of blackened earth and irregular rim mounds
+    for (var i = 0; i < 420; i++) {
+      var a = rnd() * 6.283, rr = Math.sqrt(rnd()) * 112, px = cx + Math.cos(a) * rr, py = cy + Math.sin(a) * rr;
+      var fade = 1 - Math.max(0, (rr - 82) / 42), sz = 2 + rnd() * 7;
+      x.fillStyle = rnd() < 0.65 ? 'rgba(12,9,9,' + (0.35 * fade) + ')' : 'rgba(74,60,50,' + (0.24 * fade) + ')';
+      x.beginPath(); x.ellipse(px, py, sz, sz * (0.5 + rnd() * 0.6), a, 0, 6.283); x.fill();
+    }
+    // incandescent fissures radiating from the pit centre
+    var cg = x.createRadialGradient(cx, cy, 1, cx, cy, 48);
+    cg.addColorStop(0, 'rgba(255,120,30,0.6)'); cg.addColorStop(0.5, 'rgba(255,72,16,0.32)'); cg.addColorStop(1, 'rgba(255,60,10,0)');
+    x.fillStyle = cg; x.beginPath(); x.arc(cx, cy, 48, 0, 6.283); x.fill();
+    for (var f = 0; f < 16; f++) {
+      var fa = (f / 16) * 6.283 + rnd() * 0.3, fl = 28 + rnd() * 68, fx = cx + Math.cos(fa) * 6, fy = cy + Math.sin(fa) * 6;
+      x.lineCap = 'round';
+      for (var seg = 0; seg < 6; seg++) {
+        var t0 = seg / 6, t1 = (seg + 1) / 6, nf = fa + (rnd() - 0.5) * 0.55;
+        var nx = cx + Math.cos(nf) * (6 + fl * t1), ny = cy + Math.sin(nf) * (6 + fl * t1);
+        x.strokeStyle = 'rgba(255,86,18,' + (0.8 * (1 - t0 * 0.8)) + ')'; x.lineWidth = 3.8 * (1 - t0 * 0.75);
+        x.beginPath(); x.moveTo(fx, fy); x.lineTo(nx, ny); x.stroke();
+        x.strokeStyle = 'rgba(255,186,72,' + (0.85 * (1 - t0 * 0.85)) + ')'; x.lineWidth = 1.4 * (1 - t0 * 0.75);
+        x.beginPath(); x.moveTo(fx, fy); x.lineTo(nx, ny); x.stroke();
+        fx = nx; fy = ny;
+      }
+    }
+    var tx = new THREE.CanvasTexture(c); return tx;
+  })();
+  // crater radial layout: unit radius fractions + cross-section profile heights
+  var CRATER_SEG = 22, CRATER_U = [];
+  (function () {
+    var rf = [0, 0.3, 0.6, 0.86, 1.0], pr = [0.06, 0.09, 0.3, 0.24, 0.05];
+    for (var ri = 0; ri < rf.length; ri++) {
+      var cnt = ri === 0 ? 1 : CRATER_SEG;
+      for (var k = 0; k < cnt; k++) {
+        var a = (k / CRATER_SEG) * Math.PI * 2;
+        CRATER_U.push({ ux: Math.cos(a) * rf[ri], uz: Math.sin(a) * rf[ri], pr: pr[ri], ring: ri });
+      }
+    }
+  })();
+  function makeCraterGeo() {
+    var pos = [], col = [], uv = [], idx = [], rIdx = function (r, k) { return r === 0 ? 0 : 1 + (r - 1) * CRATER_SEG + ((k % CRATER_SEG) + CRATER_SEG) % CRATER_SEG; };
+    for (var i = 0; i < CRATER_U.length; i++) {
+      var u = CRATER_U[i];
+      pos.push(u.ux, 0, u.uz); uv.push(u.ux * 0.5 + 0.5, u.uz * 0.5 + 0.5);
+      col.push(1, 1, 1);
+    }
+    for (var k0 = 0; k0 < CRATER_SEG; k0++) idx.push(0, rIdx(1, k0 + 1), rIdx(1, k0));
+    for (var rr = 1; rr < 4; rr++) for (var k1 = 0; k1 < CRATER_SEG; k1++) {
+      var a0 = rIdx(rr, k1), b0 = rIdx(rr, k1 + 1), c0 = rIdx(rr + 1, k1), d0 = rIdx(rr + 1, k1 + 1);
+      idx.push(a0, b0, c0, b0, d0, c0);
+    }
+    var g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  }
   for (var bi2 = 0; bi2 < BURN_N; bi2++) {
-    var bgGeo = new THREE.CircleGeometry(1, 16);
-    bgGeo.rotateX(-Math.PI / 2);
-    var bgMat = bendify(new THREE.MeshBasicMaterial({ map: scorchTex, color: '#ff7a20', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: true }));
+    var bgGeo = makeCraterGeo();
+    var bgMat = bendify(new THREE.MeshBasicMaterial({ map: craterTex, vertexColors: true, color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 }));
     var bgMesh = new THREE.Mesh(bgGeo, bgMat);
-    bgMesh.visible = false;
-    bgMesh.frustumCulled = false;
-    bgMesh.name = 'burnPatch';
+    bgMesh.visible = false; bgMesh.frustumCulled = false; bgMesh.name = 'burnPatch';
     scene.add(bgMesh);
-    burns.push({ on: false, age: 0, life: 8.5, wx: 0, y: 0, z: 0, r: 2.4, mesh: bgMesh, mat: bgMat, emitAcc: 0, smokeAcc: 0 });
+    burns.push({ on: false, age: 0, life: 16, wx: 0, y: 0, gy0: 0, snowUsed: 0, z: 0, r: 2.4, depth: 1, size: 1, u: CRATER_U, mesh: bgMesh, mat: bgMat, emitAcc: 0, smokeAcc: 0 });
+  }
+  function layoutBurn(q) {
+    var m = q.mesh, pos = m.geometry.attributes.position, snowLift = (typeof groundSnowU !== 'undefined' && groundSnowU) ? groundSnowU.value * 0.85 : 0;
+    m.position.set(q.wx - dist, q.gy0 + snowLift + 0.1, q.z);
+    q.snowUsed = (typeof groundSnowU !== 'undefined' && groundSnowU) ? groundSnowU.value : 0;
+    for (var i = 0; i < q.u.length; i++) {
+      var u = q.u[i], sx = u.ux * q.r, sz2 = u.uz * q.r;
+      var gh = groundHeightAt(q.wx + sx, q.z + sz2) - q.gy0;
+      pos.setXYZ(i, sx, gh + u.pr * q.depth, sz2);
+    }
+    pos.needsUpdate = true;
   }
   function spawnFlame(wx, y, z, s0, spread) {
     var q = flames[flameCursor];
     flameCursor = (flameCursor + 1) % FLAME_N;
-    q.on = true; q.age = 0; q.life = rand(0.35, 0.68);
+    q.on = true; q.age = 0; q.life = rand(0.55, 0.95);
     q.wx = wx + rand(-spread, spread); q.y = y + rand(0.1, 0.5); q.z = z + rand(-spread, spread);
-    q.vx = rand(-0.5, 0.5); q.vy = rand(1.6, 3.4); q.vz = rand(-0.5, 0.5); q.s0 = s0 * rand(0.7, 1.35);
+    q.vx = rand(-0.5, 0.5); q.vy = rand(2.2, 4.4); q.vz = rand(-0.5, 0.5); q.s0 = s0 * rand(0.7, 1.35);
   }
   function spawnBurn(wx, y, z, size) {
-    var q = burns[burnCursor];
-    burnCursor = (burnCursor + 1) % BURN_N;
-    var r = 1.1 + size * rand(1.3, 2.0);
-    q.on = true; q.age = 0; q.life = rand(7.6, 9.6);
-    q.wx = wx; q.y = y; q.z = z; q.r = r; q.emitAcc = 0; q.smokeAcc = 0;
-    var m = q.mesh;
-    m.position.set(wx - dist, y + 0.06, z);
-    var pos = m.geometry.attributes.position;
-    for (var i = 0; i < pos.count; i++) {
-      var lx = pos.getX(i), lz = pos.getZ(i);
-      var len = Math.hypot(lx, lz);
-      var ux = len > 0.001 ? lx / len : 0, uz = len > 0.001 ? lz / len : 0;
-      var sx = ux * r, sz2 = uz * r;
-      var gy = len > 0.001 ? (groundHeightAt(wx + sx, z + sz2) - (y + 0.06) + 0.05) : 0.05;
-      pos.setXYZ(i, sx, gy, sz2);
-    }
-    pos.needsUpdate = true;
-    q.mat.color.setRGB(1.0, 0.18, 0.02);
-    q.mat.opacity = 0.9;
-    m.visible = true;
-    for (var f = 0; f < 4; f++) spawnFlame(wx, y + 0.2, z, 0.9 + r * 0.35, r * 0.75);
+    // prefer an empty fire pit so a five-rock volley never erases the previous craters
+    var slot = -1;
+    for (var si = 0; si < BURN_N; si++) if (!burns[si].on) { slot = si; break; }
+    if (slot < 0) { slot = burnCursor; burnCursor = (burnCursor + 1) % BURN_N; }
+    var q = burns[slot];
+    var r = 1.4 + size * rand(1.5, 2.2);
+    q.on = true; q.age = 0; q.life = rand(14, 19);
+    q.wx = wx; q.z = z; q.gy0 = groundHeightAt(wx, z); q.y = q.gy0; q.r = r; q.size = size;
+    q.depth = 0.75 + size * 0.55; q.emitAcc = 0; q.smokeAcc = 0;
+    q.mat.color.setRGB(1.08, 0.95, 0.9); q.mat.opacity = 0.98;
+    layoutBurn(q);
+    q.mesh.visible = true;
+    for (var f = 0; f < 6; f++) spawnFlame(wx, q.y + 0.15, z, 0.95 + r * 0.32, r * 0.62);
     return r;
   }
 
-  function impactAt(wx, y, z, size) {
+  // hot fire stones plunging into water: real 3D rock sinking with water drag, an
+  // underwater glow halo diffusing up to the surface, and rising bubble/steam puffs
+  var sinkGeo = new THREE.IcosahedronGeometry(0.5, 1);
+  var sinkGlowTex = (function () {
+    var c = document.createElement('canvas'); c.width = c.height = 64;
+    var g2 = c.getContext('2d'), gr = g2.createRadialGradient(32, 32, 1, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(255,220,170,1)'); gr.addColorStop(0.35, 'rgba(255,120,40,0.65)'); gr.addColorStop(1, 'rgba(255,60,10,0)');
+    g2.fillStyle = gr; g2.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  })();
+  for (var ski = 0; ski < SINK_N; ski++) {
+    var sMat = bendify(new THREE.MeshBasicMaterial({ color: '#ff6a20', fog: true }));
+    var sMesh = new THREE.Mesh(sinkGeo, sMat); sMesh.visible = false; sMesh.frustumCulled = false;
+    scene.add(sMesh);
+    var gMat = new THREE.SpriteMaterial({ map: sinkGlowTex, color: '#ff8a40', transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: true });
+    var sSpr = new THREE.Sprite(gMat); sSpr.visible = false;
+    scene.add(sSpr);
+    sinkers.push({ on: false, age: 0, life: 5, wx: 0, y: 0, z: 0, wlev: 0, vy: -8, floor: -20, r: 1, mesh: sMesh, mat: sMat, spr: sSpr, gMat: gMat, bubT: 0, ringT: 0 });
+  }
+  function spawnSinker(wx, wlev, z, size, vy0) {
+    var q = sinkers[sinkCursor]; sinkCursor = (sinkCursor + 1) % SINK_N;
+    q.on = true; q.age = 0; q.life = 5.2; q.wx = wx; q.z = z; q.wlev = wlev;
+    q.y = wlev - 0.08; q.vy = Math.min(-8, (vy0 || -12) * 0.6);
+    q.floor = Math.min(wlev - 0.4, Math.max(wlev - 13, groundHeightAt(wx, z) + 0.3));
+    q.r = size * 1.25; q.bubT = 0; q.ringT = 0.15;
+    q.mesh.scale.set(q.r, q.r, q.r); q.mesh.position.set(wx - dist, q.y, z);
+    q.mat.color.setRGB(1.5, 0.65, 0.2); q.mesh.visible = true;
+    q.spr.position.set(wx - dist, wlev + 0.28, z); q.spr.scale.setScalar(size * 8); q.gMat.opacity = 0.45; q.spr.visible = true;
+  }
+
+  function impactAt(wx, y, z, size, isWater, entryVy) {
     var biome = regionAt(wx).biome;
-    var wf = waterFactor(wx, z), wlev = waterLevel(wx);
-    var wet = wf > 0.5 && y <= wlev + 0.8;
+    var wf = waterFactor(wx, z), wlev = waterLevel(wx), gy = groundHeightAt(wx, z);
+    var wet = wlev > gy + 0.18 && (isWater !== undefined ? isWater : (wf > 0.5 && y <= wlev + 1.0));
     var f = flashes[flashCursor];
     flashCursor = (flashCursor + 1) % FLASH_N;
-    f.on = true; f.age = 0; f.life = 0.4; f.wx = wx; f.y = y + 0.8; f.z = z; f.s0 = size * 9.5;
-    spawnRing(wx, y, z, size * 1.9, 1.0, 0.66, 0.34);
-    spawnShards(wx, y, z, size);
-    shakeAmt = Math.min(1, shakeAmt + 0.38);
-    if (thudTimer <= 0) { thudTimer = 0.14; impactThud(); impactTextureSound(wet, snowAcc > 0.35, biome); }
+    var pos = [wx - dist, (wet ? wlev : y) + 0.6, z];
+    f.on = true; f.age = 0; f.life = 0.4; f.wx = wx; f.y = pos[1] + 0.2; f.z = z; f.s0 = size * (wet ? 7.5 : 9.5);
+    if (!wet) {
+      spawnRing(wx, y, z, size * 1.9, 1.0, 0.66, 0.34);
+      spawnShards(wx, y, z, size);
+    }
+    shakeAmt = Math.min(1, shakeAmt + (wet ? 0.24 : 0.38));
+    if (thudTimer <= 0) {
+      thudTimer = 0.14;
+      if (wet) waterQuenchSound(pos); else { impactThud(pos); impactTextureSound(false, snowAcc > 0.35, biome, pos); }
+    }
     var i, a, sp, rr;
     if (wet) {
-      // lake / sea: the rock quenches and throws up a tall white plume of salt mist
-      for (i = 0; i < 7; i++) {
-        a = rnd() * 6.283; rr = rand(0, 0.9) * size;
-        spawnPuff(wx + Math.cos(a) * rr, wlev + rand(0.2, 0.9), z + Math.sin(a) * rr,
-          Math.cos(a) * rand(0.5, 2.4), rand(2.0, 4.0), Math.sin(a) * rand(0.5, 2.4),
-          rand(2.6, 3.8), size * rand(1.9, 2.9), 2.8, 1.3, -0.4,
-          C_WATERM.r, C_WATERM.g, C_WATERM.b, C_STEAM.r, C_STEAM.g, C_STEAM.b, 0.84);
+      // water contact: shock rings on the surface, a crown of droplets, tall quench
+      // steam, and the incandescent rock itself plunging in and sinking (no ground pit)
+      spawnRing(wx, wlev - 0.04, z, size * 1.7, 0.62, 0.88, 1.0);
+      spawnSinker(wx, wlev, z, size, entryVy);
+      for (i = 0; i < 10; i++) {
+        a = rnd() * 6.283; rr = rand(0, 0.8) * size; sp = rand(1.2, 3.4);
+        spawnPuff(wx + Math.cos(a) * rr, wlev + 0.25, z + Math.sin(a) * rr,
+          Math.cos(a) * sp, rand(5.5, 11), Math.sin(a) * sp,
+          rand(1.0, 1.55), size * rand(0.9, 1.6), 1.4, 0.7, 5.6,
+          0.78, 0.88, 0.96, C_STEAM.r, C_STEAM.g, C_STEAM.b, 0.92);
       }
-      for (i = 0; i < 5; i++) {
-        a = (i / 5) * 6.283 + rand(-0.4, 0.4);
-        spawnPuff(wx + Math.cos(a) * 0.5, wlev + 0.25, z + Math.sin(a) * 0.5,
-          Math.cos(a) * rand(1.8, 3.8), rand(2.0, 3.8), Math.sin(a) * rand(1.8, 3.8),
-          rand(0.9, 1.35), size * rand(1.2, 1.9), 1.3, 2.0, 5.4,
-          C_STEAM.r, C_STEAM.g, C_STEAM.b, C_STEAM.r, C_STEAM.g, C_STEAM.b, 0.82);
+      for (i = 0; i < 9; i++) {
+        a = rnd() * 6.283; rr = rand(0, 0.9) * size;
+        spawnPuff(wx + Math.cos(a) * rr, wlev + rand(0.3, 1.0), z + Math.sin(a) * rr,
+          Math.cos(a) * rand(0.4, 2.2), rand(3.2, 6.8), Math.sin(a) * rand(0.4, 2.2),
+          rand(2.8, 4.4), size * rand(1.8, 2.8), 2.8, 1.2, -0.4,
+          C_WATERM.r, C_WATERM.g, C_WATERM.b, C_STEAM.r, C_STEAM.g, C_STEAM.b, 0.85);
       }
       return;
     }
@@ -4732,6 +4837,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           rand(2.8, 4.2), size * rand(2.4, 3.6), 2.8, 1.2, -0.45,
           C_VAP.r, C_VAP.g, C_VAP.b, C_STEAM.r, C_STEAM.g, C_STEAM.b, 0.86);
       }
+      spawnBurn(wx, y, z, size);
       for (i = 0; i < 8; i++) {
         a = rnd() * 6.283;
         sp = rand(2.4, 5.6) * (0.6 + size * 0.4);
@@ -4743,7 +4849,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       return;
     }
     if (biome === 'valley' || biome === 'plains' || biome === 'hills' || biome === 'mountains' || biome === 'forest') {
-      // grass and timber catch: flames, rolling smoke, and a scorch that cools to ash
+      // grass and timber catch: a real scorched fire crater, flames, rolling smoke and ash
       var br = spawnBurn(wx, y, z, size);
       for (i = 0; i < 3; i++) {
         a = rnd() * 6.283; rr = rand(0, 0.8) * size;
@@ -4752,40 +4858,45 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           rand(2.2, 3.4), size * rand(1.0, 1.8), 1.9, 0.5, -0.5,
           C_SMOKE0[0], C_SMOKE0[1], C_SMOKE0[2], C_SMOKE1[0], C_SMOKE1[1], C_SMOKE1[2], 0.55);
       }
-      for (i = 0; i < 4; i++) spawnFlame(wx, y + 0.2, z, 1.0 + br * 0.35, br * 0.7);
+      for (i = 0; i < 6; i++) spawnFlame(wx, y + 0.2, z, 1.05 + br * 0.3, br * 0.65);
       return;
     }
-    // sand and bare rock: a straight dust kick
+    // sand and bare rock: still leave a dark glowing fire pit plus a dust kick
+    spawnBurn(wx, y, z, size);
     for (i = 0; i < 4; i++) {
       a = rnd() * 6.283; sp = rand(0.8, 2.4) * size;
-      spawnPuff(wx + Math.cos(a) * rand(0, 0.6), y + rand(0.3, 1.0), z + Math.sin(a) * rand(0, 0.6),
-        Math.cos(a) * sp, rand(1.0, 2.4), Math.sin(a) * sp,
+      spawnPuff(wx + Math.cos(a) * 0.3, y + 0.3, z + Math.sin(a) * 0.3,
+        Math.cos(a) * sp, rand(1.5, 3.2), Math.sin(a) * sp,
         rand(1.2, 2.0), size * rand(1.5, 2.4), 2.0, 1.6, 1.4,
         C_DUST.r, C_DUST.g, C_DUST.b, C_DUST.r, C_DUST.g, C_DUST.b, 0.55);
     }
   }
 
-  function launchRock() {
+  function launchRock(forceX, forceZ) {
     var r = null;
     for (var i = 0; i < ROCK_N; i++) if (!rocks[i].active) { r = rocks[i]; break; }
     if (!r) return;
     var T = rand(2.9, 3.8), g = 20, tries = 0, tw = 0, tz = 0;
     var sx = volcW + rand(-2, 2), sy = volcY + VOLC_TOP - 2, sz = VOLC_Z + rand(-2, 2);
-    do {
-      tw = volcW + rand(-45, 95);
-      tz = rand(-58, 46);
-      tries++;
-    } while ((Math.abs(tz) < 7.5 || Math.hypot(tw - volcW, tz - VOLC_Z) < 28) && tries < 14);
-    // never land on the train or the rails: push the target clear of the corridor
-    if (Math.abs(tz) < 7.5) tz = tz < 0 ? -8 - rnd() * 8 : 8 + rnd() * 8;
-    var ty = groundHeightAt(tw, tz);
+    if (forceX !== undefined) { tw = forceX; tz = forceZ; }
+    else {
+      do {
+        tw = volcW + rand(-45, 95);
+        tz = rand(-58, 46);
+        tries++;
+      } while ((Math.abs(tz) < 7.5 || Math.hypot(tw - volcW, tz - VOLC_Z) < 28) && tries < 14);
+      // never land on the train or the rails: push the target clear of the corridor
+      if (Math.abs(tz) < 7.5) tz = tz < 0 ? -8 - rnd() * 8 : 8 + rnd() * 8;
+    }
+    var gyT = groundHeightAt(tw, tz), wlevT = waterLevel(tw);
+    var isWater = waterFactor(tw, tz) > 0.55 && wlevT > gyT + 0.2;
+    var ty = isWater ? wlevT + 0.2 : gyT + 0.35;
     var cr = Math.hypot(tw - volcW, tz - VOLC_Z);
-    if (cr < VOLC_RB + 1) ty = Math.max(ty, volcY + volcSurfY(cr));
-    ty += 0.35;
+    if (!isWater && cr < VOLC_RB + 1) ty = Math.max(ty, volcY + volcSurfY(cr));
     r.active = true; r.landed = false; r.t = 0; r.T = T; r.g = g;
     r.wx = sx; r.y = sy; r.z = sz;
     r.vx = (tw - sx) / T; r.vz = (tz - sz) / T; r.vy = (ty - sy) / T + 0.5 * g * T;
-    r.ty = ty; r.size = rand(0.7, 1.5); r.spin = rand(2, 6); r.rot = rnd() * 6.28;
+    r.ty = ty; r.water = isWater; r.size = rand(0.7, 1.5); r.spin = rand(2, 6); r.rot = rnd() * 6.28;
     r.heat = 1; r.cool = 0; r.histT = 0;
     for (var h = 0; h < TRAIL_N; h++) { r.hx[h] = sx; r.hy[h] = sy; r.hz[h] = sz; }
   }
@@ -4863,7 +4974,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (r.t >= r.T) {
         r.active = false;
         r.y = r.ty;
-        impactAt(r.wx, r.ty, r.z, r.size);
+        impactAt(r.wx, r.ty, r.z, r.size, r.water, r.vy);
         writeRock(i, 0, -999, 0, 0, 0);
         for (k = 0; k <= TRAIL_N; k++) volFire.size[base + k] = 0;
         continue;
@@ -4925,34 +5036,70 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       rq.mat.opacity = 0.7 * (1 - rk) * (1 - rk);
     }
 
-    // burning patches: flames and smoke for the first seconds, then embers cool to ash
+    // fire craters: long-lived flames and glowing ember bowl cooling into scorched earth
     for (i = 0; i < BURN_N; i++) {
       var bn = burns[i];
       if (!bn.on) continue;
       bn.age += dt;
       if (bn.age >= bn.life) { bn.on = false; bn.mesh.visible = false; continue; }
+      if (typeof groundSnowU !== 'undefined' && groundSnowU && Math.abs(groundSnowU.value - bn.snowUsed) > 0.05) {
+        var sl = groundSnowU.value * 0.85;
+        bn.mesh.position.y = bn.gy0 + sl + 0.1; bn.snowUsed = groundSnowU.value;
+      }
       bn.mesh.position.x = bn.wx - dist;
-      var bk = bn.age / bn.life;
-      var ember = 1 - smooth(0.15, 2.0, bn.age);
-      bn.mat.color.setRGB(lerp(0.035, 1.0, ember), lerp(0.032, 0.20, ember), lerp(0.030, 0.025, ember));
-      bn.mat.opacity = 0.92 * Math.min(1, bn.age * 7) * (1 - smooth(bn.life - 2.4, bn.life, bn.age));
-      if (bn.age < 2.7) {
-        var fireF = 1 - bn.age / 2.7;
-        bn.emitAcc += dt * (10 + 22 * fireF) * (bn.r / 2.6);
+      var ember = 1 - smooth(1.2, bn.life * 0.88, bn.age);
+      bn.mat.color.setRGB(lerp(0.62, 1.08, ember), lerp(0.58, 0.95, ember), lerp(0.56, 0.9, ember));
+      bn.mat.opacity = 0.96 * Math.min(1, bn.age * 5) * (1 - smooth(bn.life - 4.0, bn.life, bn.age));
+      if (bn.age < 8.5) {
+        var fireF = 1 - bn.age / 9.5;
+        bn.emitAcc += dt * (11 + 24 * fireF) * (bn.r / 2.7);
         while (bn.emitAcc > 1) {
           bn.emitAcc -= 1;
-          var fa = rnd() * 6.283, fr = Math.sqrt(rnd()) * bn.r * 0.88;
-          spawnFlame(bn.wx + Math.cos(fa) * fr, bn.y + 0.2, bn.z + Math.sin(fa) * fr, 0.75 + bn.r * 0.3 * fireF, 0.12);
+          var fa = rnd() * 6.283, fr = Math.sqrt(rnd()) * bn.r * 0.72;
+          spawnFlame(bn.wx + Math.cos(fa) * fr, bn.y + 0.25, bn.z + Math.sin(fa) * fr, 0.8 + bn.r * 0.22 * (0.45 + fireF), 0.16);
         }
-        bn.smokeAcc += dt * (3.5 + 2.5 * fireF);
+      }
+      if (bn.age < 12.5) {
+        bn.smokeAcc += dt * (1.7 * (1 - bn.age / 14));
         while (bn.smokeAcc > 1) {
           bn.smokeAcc -= 1;
-          var sa = rnd() * 6.283, sr = Math.sqrt(rnd()) * bn.r * 0.7;
-          spawnPuff(bn.wx + Math.cos(sa) * sr, bn.y + rand(0.6, 1.2), bn.z + Math.sin(sa) * sr,
-            rand(-0.5, 0.5), rand(1.5, 2.6), rand(-0.5, 0.5),
-            rand(1.9, 3.0), bn.r * rand(0.42, 0.66), 1.9, 0.3, -0.45,
-            C_SMOKE0[0], C_SMOKE0[1], C_SMOKE0[2], C_SMOKE1[0], C_SMOKE1[1], C_SMOKE1[2], 0.55);
+          var sa = rnd() * 6.283, sr = Math.sqrt(rnd()) * bn.r * 0.45;
+          spawnPuff(bn.wx + Math.cos(sa) * sr, bn.y + rand(1.6, 2.6), bn.z + Math.sin(sa) * sr,
+            rand(-0.4, 0.4), rand(2.8, 4.2), rand(-0.4, 0.4),
+            rand(2.2, 3.2), bn.r * rand(0.26, 0.38), 1.35, 0.3, -0.4,
+            C_SMOKE0[0], C_SMOKE0[1], C_SMOKE0[2], C_SMOKE1[0], C_SMOKE1[1], C_SMOKE1[2], 0.24);
         }
+      }
+    }
+
+    // sinking fire stones underwater: decelerating descent, cooling glow and surface bubbles
+    for (i = 0; i < SINK_N; i++) {
+      var sk = sinkers[i];
+      if (!sk.on) continue;
+      sk.age += dt;
+      if (sk.age >= sk.life) { sk.on = false; sk.mesh.visible = false; sk.spr.visible = false; continue; }
+      sk.y += sk.vy * dt; sk.vy *= Math.exp(-1.55 * dt);
+      if (sk.y < sk.floor) { sk.y = sk.floor; sk.vy = 0; }
+      var sh2 = Math.max(0, 1 - sk.age / 3.8), depth = Math.max(0, sk.wlev - sk.y);
+      sk.mesh.position.set(sk.wx - dist, sk.y, sk.z);
+      sk.mesh.rotation.x += dt * 1.4; sk.mesh.rotation.y += dt * 2.1;
+      sk.mat.color.setRGB(0.14 + 1.35 * sh2, 0.10 + 0.55 * sh2 * sh2, 0.09 + 0.12 * sh2);
+      sk.spr.position.set(sk.wx - dist, sk.wlev + 0.28, sk.z);
+      sk.spr.scale.setScalar(sk.r * (5.5 + depth * 0.55));
+      sk.gMat.opacity = 0.48 * sh2 * Math.max(0.12, 1 - depth * 0.07);
+      sk.spr.visible = sh2 > 0.02;
+      sk.bubT -= dt;
+      if (sk.bubT <= 0 && sk.age < 3.4) {
+        sk.bubT = rand(0.08, 0.2);
+        spawnPuff(sk.wx + rand(-0.5, 0.5) * sk.r, sk.wlev + 0.22, sk.z + rand(-0.5, 0.5) * sk.r,
+          rand(-0.35, 0.35), rand(1.4, 3.2), rand(-0.35, 0.35),
+          rand(1.1, 1.9), sk.r * rand(0.5, 0.95), 1.6, 0.4, -0.3,
+          0.85, 0.92, 0.96, C_STEAM.r, C_STEAM.g, C_STEAM.b, 0.68);
+      }
+      sk.ringT -= dt;
+      if (sk.ringT <= 0 && sk.age < 2.8) {
+        sk.ringT = rand(0.35, 0.65);
+        spawnRing(sk.wx, sk.wlev - 0.04, sk.z, sk.r * 0.8, 0.7, 0.88, 1.0);
       }
     }
 
@@ -5405,6 +5552,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var aWxTimer = 0, aHailTimer = 0, aPink = null, aBrown = null, aLeafG = null, aSquealG = null, aSquealO = null, aVolSubG = null;
   var aBiomeBuses = {}, aDetailT = 0.8, aRainDropT = 0.05, aFireT = 0.08;
   var aPrevDist = null, aApproachKey = null, aPrevTunnelF = 0, aPrevTrackKind = null, aAnyBurn = false;
+  var aVolPan = null, aBurnAud = [], aSinkSndT = 0;
   var clackDist = 0, clackSide = 1;
 
   function aBuild() {
@@ -5512,6 +5660,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     vol.connect(volF); volF.connect(volG); volG.connect(aMaster);
     vol.start();
     aVolG = volG;
+    aVolPan = aPanner(0, 12, -40, 32);
+    volG.disconnect(aMaster); volG.connect(aVolPan);
     // sub-bass infrasound bed under the volcano (taller plumes carry deeper energy)
     var vSub = aCtx.createOscillator(); vSub.type = 'sine'; vSub.frequency.value = 38;
     var vSubLfo = aCtx.createOscillator(); vSubLfo.frequency.value = 0.43;
@@ -5593,12 +5743,45 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     aSquealO = aCtx.createOscillator(); aSquealO.type = 'sine'; aSquealO.frequency.value = 1950;
     aSquealG = aCtx.createGain(); aSquealG.gain.value = 0;
     aSquealO.connect(aSquealG); aSquealG.connect(aMaster); aSquealO.start();
+    // one persistent spatialized fire-roar channel per crater slot (gain follows fire)
+    aBurnAud = [];
+    for (var bai = 0; bai < BURN_N; bai++) {
+      var bsrc = aCtx.createBufferSource(); bsrc.buffer = aPink; bsrc.loop = true;
+      var bfl = aCtx.createBiquadFilter(); bfl.type = 'bandpass'; bfl.frequency.value = 540; bfl.Q.value = 0.7;
+      var bgn = aCtx.createGain(); bgn.gain.value = 0;
+      var bpn = aPanner(0, 0, 0, 16);
+      bsrc.connect(bfl); bfl.connect(bgn); bgn.connect(bpn);
+      bsrc.start();
+      aBurnAud.push({ p: bpn, g: bgn });
+    }
     return true;
   }
 
   // per-frame action timers + weather / biome soundscape mix (5 Hz smoothing)
   function aWeatherUpdate(dt) {
     if (!aCtx || !aOn) return;
+    aUpdateListener();
+    if (aVolPan) aPlacePanner(aVolPan, volcW - dist, volcY + VOLC_TOP * 0.7, VOLC_Z);
+    // keep every burning crater's roar anchored to its moving world position
+    for (var bai2 = 0; bai2 < aBurnAud.length && bai2 < BURN_N; bai2++) {
+      var abn = burns[bai2], aba = aBurnAud[bai2];
+      aPlacePanner(aba.p, abn.wx - dist, abn.y + 0.7, abn.z);
+      var fireI = 0;
+      if (abn.on && abn.age < 8.5) fireI = 1 - 0.45 * (abn.age / 8.5);
+      else if (abn.on && abn.age < 12) fireI = 0.5 * (1 - (abn.age - 8.5) / 3.5);
+      var abg = 0.13 * fireI; if (Math.abs((aba.gLast || 0) - abg) > 0.004) { aba.g.gain.setTargetAtTime(abg, aCtx.currentTime, 0.2); aba.gLast = abg; }
+    }
+    // underwater bubbling from still-hot submerged stones
+    aSinkSndT = (aSinkSndT || 0) - dt;
+    if (aSinkSndT <= 0) {
+      aSinkSndT = 0.32;
+      for (var ssi = 0; ssi < SINK_N; ssi++) if (sinkers[ssi].on && sinkers[ssi].age < 3.2) {
+        var ssk = sinkers[ssi], spos = [ssk.wx - dist, ssk.wlev + 0.15, ssk.z];
+        var bf0 = rand(320, 620);
+        toneSeg(bf0, bf0 * 1.8, 0.03, 'sine', 0.018 * (1 - ssk.age / 3.4), 0, 0, spos);
+        break;
+      }
+    }
     aHailTimer -= dt;
     if (wx.hail > 0.2 && aHailTimer <= 0) {
       aHailTimer = rand(0.04, 0.22) / Math.max(0.3, wx.hail);
@@ -5613,8 +5796,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     aFireT -= dt;
     if ((eruptF > 0.05 || aAnyBurn) && aFireT <= 0) {
-      aFireT = rand(0.05, 0.2) / Math.max(0.4, eruptF + (aAnyBurn ? 0.4 : 0));
-      fireCrackle(0.02 + 0.03 * eruptF);
+      aFireT = rand(0.06, 0.22) / Math.max(0.4, eruptF + (aAnyBurn ? 0.7 : 0));
+      // prefer crackling from an actual burning crater so the sound localizes there
+      var cIdx = -1, cCount = 0;
+      for (var cb = 0; cb < BURN_N; cb++) if (burns[cb].on && burns[cb].age < 11) { cCount++; if (Math.random() < 1 / cCount) cIdx = cb; }
+      if (cIdx >= 0 && aBurnAud[cIdx]) fireCrackle(0.11, aBurnAud[cIdx].p, null);
+      else fireCrackle(0.035 + 0.03 * eruptF, null, [volcW - dist, volcY + VOLC_TOP, VOLC_Z]);
     }
     // tunnel pressure whoosh on entry and release on exit
     if (aPrevTunnelF < 0.2 && tunnelF >= 0.2) tunnelThumpSound(true);
@@ -5694,7 +5881,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   // a meteor hitting the ground: low thump plus a burst of filtered noise
-  function impactThud() {
+  function impactThud(pos) {
     if (!aCtx || !aOn) return;
     var t0 = aCtx.currentTime;
     var src = aCtx.createBufferSource();
@@ -5704,7 +5891,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var g = aCtx.createGain();
     g.gain.setValueAtTime(0.2, t0);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
-    src.connect(f); f.connect(g); g.connect(aMaster);
+    var iPan = pos ? aPanner(pos[0], pos[1], pos[2], 26) : aMaster;
+    src.connect(f); f.connect(g); g.connect(iPan);
     src.start(t0); src.stop(t0 + 0.55);
     var o = aCtx.createOscillator();
     o.type = 'sine';
@@ -5713,7 +5901,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var og = aCtx.createGain();
     og.gain.setValueAtTime(0.26, t0);
     og.gain.exponentialRampToValueAtTime(0.001, t0 + 0.46);
-    o.connect(og); og.connect(aMaster);
+    o.connect(og); og.connect(iPan);
     o.start(t0); o.stop(t0 + 0.5);
   }
 
@@ -5721,6 +5909,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   function eruptionBoom() {
     if (!aCtx || !aOn) return;
     var t0 = aCtx.currentTime;
+    var ePan = aPanner(volcW - dist, volcY + VOLC_TOP, VOLC_Z, 38);
     var src = aCtx.createBufferSource();
     src.buffer = aNoise;
     var f = aCtx.createBiquadFilter();
@@ -5729,7 +5918,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(0.34, t0 + 0.08);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.8);
-    src.connect(f); f.connect(g); g.connect(aMaster);
+    src.connect(f); f.connect(g); g.connect(ePan);
     src.start(t0); src.stop(t0 + 1.9);
     var o = aCtx.createOscillator();
     o.type = 'sine';
@@ -5739,7 +5928,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     og.gain.setValueAtTime(0.0001, t0);
     og.gain.exponentialRampToValueAtTime(0.32, t0 + 0.06);
     og.gain.exponentialRampToValueAtTime(0.001, t0 + 1.3);
-    o.connect(og); og.connect(aMaster);
+    o.connect(og); og.connect(ePan);
     o.start(t0); o.stop(t0 + 1.4);
   }
 
@@ -5823,7 +6012,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.gain.linearRampToValueAtTime(0.16, t0 + 0.09);
     g.gain.setValueAtTime(0.16, t0 + 0.75);
     g.gain.exponentialRampToValueAtTime(0.001, t0 + 1.35);
-    g.connect(aMaster);
+    var wPan = aPanner(0, 3.4, 0, 28);
+    g.connect(wPan);
     [330, 415, 494].forEach(function (fq, i) {
       var o = aCtx.createOscillator();
       o.type = 'triangle';
@@ -5844,7 +6034,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     var hg = aCtx.createGain();
     hg.gain.setValueAtTime(0.035, t0);
     hg.gain.exponentialRampToValueAtTime(0.001, t0 + 1.3);
-    h.connect(hf); hf.connect(hg); hg.connect(aMaster);
+    h.connect(hf); hf.connect(hg); hg.connect(wPan);
     h.start(t0); h.stop(t0 + 1.35);
   }
 
@@ -5857,11 +6047,36 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   /* rich one-shot synthesis & transition / UI action timbres */
+  function aPanner(x, y, z, refD) {
+    var pn = aCtx.createPanner();
+    pn.panningModel = 'HRTF'; pn.distanceModel = 'inverse';
+    pn.refDistance = refD || 20; pn.maxDistance = 900; pn.rolloffFactor = 1.05;
+    pn.connect(aMaster);
+    aPlacePanner(pn, x || 0, y || 0, z || 0);
+    return pn;
+  }
+  function aPlacePanner(pn, x, y, z) {
+    if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = y; pn.positionZ.value = z; }
+    else if (pn.setPosition) pn.setPosition(x, y, z);
+  }
+  function aUpdateListener() {
+    if (!aCtx || !aOn) return;
+    var L = aCtx.listener, e = camera.matrixWorld.elements, px = e[12], py = e[13], pz = e[14];
+    var fx = -e[8], fy = -e[9], fz = -e[10], ux = e[4], uy = e[5], uz = e[6];
+    if (L.positionX) {
+      L.positionX.value = px; L.positionY.value = py; L.positionZ.value = pz;
+      L.forwardX.value = fx; L.forwardY.value = fy; L.forwardZ.value = fz;
+      L.upX.value = ux; L.upY.value = uy; L.upZ.value = uz;
+    } else {
+      if (L.setPosition) L.setPosition(px, py, pz);
+      if (L.setOrientation) L.setOrientation(fx, fy, fz, ux, uy, uz);
+    }
+  }
   function aPanNode(panVal) {
     if (!aCtx.createStereoPanner || panVal === undefined || panVal === null) return null;
     var pn = aCtx.createStereoPanner(); pn.pan.value = clamp(panVal, -1, 1); return pn;
   }
-  function toneSeg(f0, f1, dur, type, vol, delay, panVal) {
+  function toneSeg(f0, f1, dur, type, vol, delay, panVal, pos, dest) {
     if (!aCtx || !aOn) return;
     var t0 = aCtx.currentTime + (delay || 0);
     var o = aCtx.createOscillator(); o.type = type || 'sine';
@@ -5871,12 +6086,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + Math.min(0.012, dur * 0.25));
     g.gain.exponentialRampToValueAtTime(0.0003, t0 + dur);
-    var pn = aPanNode(panVal);
-    o.connect(g);
-    if (pn) { g.connect(pn); pn.connect(aMaster); } else g.connect(aMaster);
+    if (dest) { o.connect(g); g.connect(dest); }
+    else {
+      var pn = pos ? aPanner(pos[0], pos[1], pos[2], 20) : aPanNode(panVal);
+      o.connect(g);
+      if (pn) { g.connect(pn); if (!pos) pn.connect(aMaster); } else g.connect(aMaster);
+    }
     o.start(t0); o.stop(t0 + dur + 0.03);
   }
-  function noiseSeg(type, f0, f1, q, dur, vol, delay, panVal, buf) {
+  function noiseSeg(type, f0, f1, q, dur, vol, delay, panVal, buf, pos, dest) {
     if (!aCtx || !aOn) return;
     var t0 = aCtx.currentTime + (delay || 0);
     var src = aCtx.createBufferSource(); src.buffer = buf || aNoise; src.loop = true;
@@ -5887,43 +6105,53 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t0 + Math.min(0.025, dur * 0.2));
     g.gain.exponentialRampToValueAtTime(0.0003, t0 + dur);
-    var pn = aPanNode(panVal);
     src.connect(f); f.connect(g);
-    if (pn) { g.connect(pn); pn.connect(aMaster); } else g.connect(aMaster);
+    if (dest) { g.connect(dest); }
+    else {
+      var pn = pos ? aPanner(pos[0], pos[1], pos[2], 20) : aPanNode(panVal);
+      if (pn) { g.connect(pn); if (!pos) pn.connect(aMaster); } else g.connect(aMaster);
+    }
     src.start(t0, Math.random() * 2.2); src.stop(t0 + dur + 0.03);
   }
+  function aSidePos(spreadX, minZ, maxZ, y0, y1) {
+    var sgn = Math.random() < 0.5 ? -1 : 1;
+    return [rand(-(spreadX || 65), spreadX || 65), rand(y0 || 5, y1 || 20), sgn * rand(minZ || 18, maxZ || 70)];
+  }
   function birdChirp(pan) {
-    var base = rand(2300, 3900), n = 2 + Math.floor(Math.random() * 3), off = 0;
+    var base = rand(2300, 3900), n = 2 + Math.floor(Math.random() * 3), off = 0, bp = aSidePos(70, 18, 80, 10, 26);
     for (var i = 0; i < n; i++) {
       var up = Math.random() < 0.6;
-      toneSeg(base * (up ? 1 : 1.25), base * (up ? 1.28 : 0.88), rand(0.045, 0.085), 'sine', 0.017, off, pan);
+      toneSeg(base * (up ? 1 : 1.25), base * (up ? 1.28 : 0.88), rand(0.045, 0.085), 'sine', 0.022, off, 0, bp);
       off += rand(0.075, 0.12);
     }
   }
   function cricket(pan) {
-    var fq = rand(4100, 4550), n = 3 + Math.floor(Math.random() * 3);
-    for (var i = 0; i < n; i++) toneSeg(fq, fq * 0.99, 0.02, 'sine', 0.009, i * 0.044, pan);
+    var fq = rand(4100, 4550), n = 3 + Math.floor(Math.random() * 3), cp = aSidePos(60, 14, 60, 1, 5);
+    for (var i = 0; i < n; i++) toneSeg(fq, fq * 0.99, 0.02, 'sine', 0.012, i * 0.044, 0, cp);
   }
   function waterPlink(pan, vol) {
-    var f0 = rand(340, 760);
-    toneSeg(f0, f0 * rand(1.7, 2.3), 0.018, 'sine', vol || 0.024, 0, pan);
-    noiseSeg('bandpass', 1600, 2400, 2, 0.03, 0.008, 0, pan, aPink);
+    var f0 = rand(340, 760), wp = aSidePos(70, 16, 65, -1, 1);
+    toneSeg(f0, f0 * rand(1.7, 2.3), 0.018, 'sine', (vol || 0.024) * 1.2, 0, 0, wp);
+    noiseSeg('bandpass', 1600, 2400, 2, 0.03, 0.01, 0, 0, aPink, wp);
   }
   function bellDistant(fq, vol, decay, pan) {
+    var bp = aSidePos(90, 25, 95, 2, 10);
     [1, 2.01, 2.76].forEach(function (m, i) {
-      toneSeg(fq * m, fq * m, decay * (1 - i * 0.25), 'sine', vol / (i + 1), 0, pan);
+      toneSeg(fq * m, fq * m, decay * (1 - i * 0.25), 'sine', vol * 1.3 / (i + 1), 0, 0, bp);
     });
   }
   function gullCry(pan) {
+    var gp = aSidePos(85, 22, 90, 16, 38);
     for (var i = 0; i < 2; i++) {
       var d = i * 0.34;
-      toneSeg(1650, 1050, 0.26, 'triangle', 0.015, d, pan);
-      noiseSeg('bandpass', 2100, 1400, 3, 0.24, 0.006, d, pan);
+      toneSeg(1650, 1050, 0.26, 'triangle', 0.022, d, 0, gp);
+      noiseSeg('bandpass', 2100, 1400, 3, 0.24, 0.008, d, 0, aNoise, gp);
     }
   }
-  function woodCreak(pan) { toneSeg(165, 118, 0.34, 'sawtooth', 0.007, 0, pan); }
+  function woodCreak(pan) { toneSeg(165, 118, 0.34, 'sawtooth', 0.011, 0, 0, aSidePos(55, 14, 60, 3, 12)); }
   function rockClatter(pan) {
-    for (var i = 0; i < 3; i++) noiseSeg('bandpass', rand(1400, 2800), 0, 4, 0.035, 0.022, i * rand(0.06, 0.11), pan);
+    var rp = aSidePos(75, 20, 75, 2, 16);
+    for (var i = 0; i < 3; i++) noiseSeg('bandpass', rand(1400, 2800), 0, 4, 0.035, 0.026, i * rand(0.06, 0.11), 0, aNoise, rp);
   }
   function leafRustleBurst(vol) {
     for (var i = 0; i < 7; i++) {
@@ -5936,27 +6164,36 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     toneSeg(116, 112, 2.1, 'triangle', 0.025, 0, -0.5);
     toneSeg(174, 168, 2.0, 'sine', 0.02, 0.04, -0.5);
   }
-  function fireCrackle(vol) { noiseSeg('bandpass', rand(700, 2900), 0, 2.2, rand(0.018, 0.05), vol, 0, rand(-0.6, 0.6)); }
+  function fireCrackle(vol, dest, pos) { noiseSeg('bandpass', rand(700, 2900), 0, 2.2, rand(0.018, 0.05), vol, 0, 0, aNoise, pos || null, dest || null); }
   function rockVolleySound() {
-    noiseSeg('lowpass', 900, 180, 0.8, 1.2, 0.22, 0, 0, aBrown);
-    noiseSeg('bandpass', 2200, 420, 1.4, 1.5, 0.09, 0.05, 0);
-    // falling fire-stone whistle
-    toneSeg(1350, 420, 1.45, 'sine', 0.022, 0.25, 0.25);
+    var vp = [volcW - dist, volcY + VOLC_TOP, VOLC_Z];
+    noiseSeg('lowpass', 900, 180, 0.8, 1.2, 0.22, 0, 0, aBrown, vp);
+    noiseSeg('bandpass', 2200, 420, 1.4, 1.5, 0.09, 0.05, 0, aNoise, vp);
+    toneSeg(1350, 420, 1.45, 'sine', 0.026, 0.25, 0, [vp[0] + 35, vp[1] + 14, vp[2] + 12]);
     for (var i = 0; i < 5; i++) fireCrackle(0.04);
   }
-  function impactTextureSound(wet, snowy, biome) {
-    if (wet) {
-      noiseSeg('bandpass', 900, 320, 0.7, 0.65, 0.16, 0, 0);
-      noiseSeg('highpass', 4200, 3000, 0.8, 2.2, 0.06, 0.12, 0, aPink); // quench steam hiss
-      toneSeg(260, 520, 0.04, 'sine', 0.05, 0.05, 0);
-    } else if (snowy) {
-      noiseSeg('lowpass', 600, 160, 0.8, 0.45, 0.14, 0, 0, aPink);
-      noiseSeg('highpass', 3600, 5200, 0.7, 1.6, 0.035, 0.08, 0, aPink);
+  function impactTextureSound(wet, snowy, biome, pos) {
+    if (wet) { waterQuenchSound(pos); return; }
+    if (snowy) {
+      noiseSeg('lowpass', 600, 160, 0.8, 0.45, 0.14, 0, 0, aPink, pos);
+      noiseSeg('highpass', 3600, 5200, 0.7, 1.6, 0.035, 0.08, 0, aPink, pos);
     } else if (biome === 'valley' || biome === 'plains' || biome === 'hills' || biome === 'mountains' || biome === 'forest') {
-      noiseSeg('bandpass', 1100, 450, 0.7, 0.55, 0.11, 0, 0, aPink); // fire whoosh
-      for (var i = 0; i < 4; i++) fireCrackle(0.025);
+      noiseSeg('bandpass', 1100, 450, 0.7, 0.55, 0.11, 0, 0, aPink, pos); // fire ignition whoosh
+      for (var i = 0; i < 4; i++) fireCrackle(0.03, null, pos);
     } else {
-      noiseSeg('bandpass', 2400, 700, 1.0, 0.4, 0.1, 0, 0, aPink); // gritty sand scatter
+      noiseSeg('bandpass', 2400, 700, 1.0, 0.4, 0.1, 0, 0, aPink, pos); // sand scatter
+      noiseSeg('bandpass', 1100, 450, 0.7, 0.45, 0.08, 0.05, 0, aPink, pos);
+    }
+  }
+  function waterQuenchSound(pos) {
+    // splash + immediate violent quench sizzle + underwater bubbling as the rock sinks
+    noiseSeg('bandpass', 1150, 320, 0.7, 0.55, 0.22, 0, 0, aNoise, pos);
+    noiseSeg('lowpass', 420, 120, 0.9, 0.5, 0.2, 0, 0, aBrown, pos);
+    noiseSeg('highpass', 4200, 3000, 0.8, 3.2, 0.095, 0.04, 0, aPink, pos); // quench steam hiss
+    noiseSeg('bandpass', 1500, 700, 1.4, 2.2, 0.05, 0.25, 0, aPink, pos); // surface boiling froth
+    for (var i = 0; i < 7; i++) {
+      var bf = rand(260, 680);
+      toneSeg(bf, bf * 1.9, 0.035, 'sine', 0.028 * (1 - i * 0.1), 0.28 + i * rand(0.2, 0.34), 0, pos);
     }
   }
   function tunnelThumpSound(entering) {
@@ -7475,6 +7712,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     updateGlowBatch();
     computeCamera(dt, t);
+    camera.updateMatrixWorld();
+    aUpdateListener();
 
     // sky anchors to camera
     sky.position.copy(camera.position);
