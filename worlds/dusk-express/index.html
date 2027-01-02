@@ -409,7 +409,6 @@
     font-size: 11px;
     letter-spacing: 0.1em;
     color: rgba(246, 234, 214, 0.82);
-    animation: rise 1s cubic-bezier(.22,.61,.36,1) both;
   }
   .carnav[hidden] { display: none; }
   .carnav button {
@@ -454,10 +453,12 @@
   @keyframes flashAnim { 0% { opacity: 0.85; } 100% { opacity: 0; } }
 
   body.shooting .hud, body.shooting .hint, body.shooting .modes, body.shooting .env,
-  body.shooting .back, body.shooting .sound, body.shooting .scenectl, body.shooting #toast { opacity: 0 !important; transition: none !important; }
+  body.shooting .back, body.shooting .sound, body.shooting .scenectl, body.shooting #toast,
+  body.shooting .carnav { opacity: 0 !important; transition: none !important; }
 
   .shot .hud, .shot .hint, .shot .modes, .shot .env, .shot .back, .shot .sound,
-  .shot .scenectl, .shot .vignette, .shot .grain, .shot #boot, .shot #toast, .shot #flash { display: none !important; }
+  .shot .scenectl, .shot .vignette, .shot .grain, .shot #boot, .shot #toast, .shot #flash,
+  .shot .carnav { display: none !important; }
 
   @media (max-width: 640px) {
     .brand { letter-spacing: 0.22em; }
@@ -480,7 +481,6 @@
     #carName { min-width: 84px; }
     .speedlab, #speedLabel { font-size: 9px; }
     #speedLabel { min-width: 30px; }
-    #toast { font-size: 11px; padding: 8px 14px; max-width: calc(100vw - 24px); white-space: normal; text-align: center; }
   }
   .scenectl {
     position: fixed;
@@ -553,8 +553,59 @@
     .sc-go { width: 30px; font-size: 9px; }
     .sc-note { font-size: 8px; }
   }
+  .sc-head:focus-visible, .sc-sel:focus-visible, .sc-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Narrow screens: toast lives below the top-left title, never on top of it or of .back */
+  @media (max-width: 700px) {
+    #toast {
+      left: 20px; top: 114px; transform: none;
+      max-width: min(210px, calc(100vw - 232px));
+      padding: 8px 12px; font-size: 11px; letter-spacing: 0.1em;
+      white-space: normal; text-align: left; border-radius: 12px; line-height: 1.45;
+    }
+    #toast.show { transform: none; }
+  }
+
+  /* Short landscape viewports (phones rotated sideways, low-height windows):
+     left rail = HUD + scrollable scenectl, right rail = back/sound/photo/carNav/env,
+     top-centre hint and bottom-centre modes each get their own clear band. */
+  @media (max-height: 520px) and (min-width: 560px) {
+    .hud { top: 14px; left: 14px; }
+    .brand { font-size: 22px; }
+    .tag { font-size: 10px; }
+    .back { top: 14px; right: 14px; }
+    .sound { top: 54px; right: 14px; }
+    .photo { top: 94px; right: 14px; }
+    .scenectl {
+      left: 14px; right: auto; top: 110px; width: 164px;
+      max-height: calc(100vh - 280px); overflow-y: auto;
+    }
+    .sc-head { position: sticky; top: 0; z-index: 1; background: rgba(30, 18, 36, 0.95); padding: 5px 8px; font-size: 10px; }
+    .sc-body { padding: 0 6px 6px; gap: 3px; }
+    .sc-lab { width: 30px; font-size: 9px; }
+    .sc-sel { font-size: 10px; padding: 3px 2px; }
+    .sc-go { width: 30px; font-size: 9px; }
+    .sc-note { font-size: 8px; }
+    .env { right: 14px; bottom: 64px; padding: 4px 7px; gap: 3px; }
+    .envrow { gap: 5px; }
+    .env button, .chips button { padding: 4px 7px; }
+    .carnav { top: 142px; bottom: auto; right: 14px; }
+    .hint {
+      top: 16px; bottom: auto; left: 50%; right: auto; transform: translateX(-50%);
+      max-width: 26vw; font-size: 10px; padding: 6px 10px; overflow: hidden; text-overflow: ellipsis;
+    }
+    .modes { bottom: 10px; }
+    .modes button { padding: 6px 11px; }
+    #toast {
+      left: 190px; top: 60px; transform: none;
+      max-width: min(200px, calc(100vw - 380px));
+      font-size: 10px; padding: 7px 10px; border-radius: 10px;
+    }
+    #toast.show { transform: none; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .hud, .hint, .modes, .env, #boot .inner { animation: none !important; }
+    .hud, .hint, .modes, .env, #boot .inner, .carnav { animation: none !important; }
     #scene, .hint, .back, .sound, .modes button, .env button, #toast { transition: none !important; }
     #flash.on { animation: none !important; }
   }
@@ -638,7 +689,7 @@
 
   <div class="carnav" id="carNav" hidden>
     <button id="carPrev" type="button" aria-label="上一节车厢">&#8249;</button>
-    <span id="carName">餐车 · 2/3</span>
+    <span id="carName">餐车 · 2/5</span>
     <button id="carNext" type="button" aria-label="下一节车厢">&#8250;</button>
   </div>
 
@@ -1627,16 +1678,37 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       }
       viaduct.setMatrixAt(i, _tm4);
       deckCaps.setMatrixAt(i, _tm4);
+      // Vertical masonry modules are NEVER scaled (scaling the whole bridge used to
+      // squash piers and arch rings by 50% at every boundary). Piers show on bridge
+      // ground points; a full arch bay shows only when both flanking piers are on the
+      // bridge. World positions sit on a fixed 16 m lattice, so nothing pops over time.
+      var pierOn = trackAt(dist + x - 8) === 'bridge';
+      var pierNext = trackAt(dist + x + 8) === 'bridge';
+      _tm4.makeTranslation(lx, 0, 0);
+      if (!pierOn) _tm4.scale(_tzero);
+      viaductPiers.setMatrixAt(i, _tm4);
+      _tm4.makeTranslation(lx, 0, 0);
+      if (!(pierOn && pierNext)) _tm4.scale(_tzero);
+      viaductArches.setMatrixAt(i, _tm4);
     }
     viaduct.instanceMatrix.needsUpdate = true;
     deckCaps.instanceMatrix.needsUpdate = true;
+    viaductPiers.instanceMatrix.needsUpdate = true;
+    viaductArches.instanceMatrix.needsUpdate = true;
+    // Outdoor parapet furniture sits at z = ±3.62, inside the bore's inner walls (±4.2):
+    // suppress lamps, telegraph poles/wires and signals along the tunnel span so they
+    // never stand inside the bore, and restore them outside it. Tunnel's own ceiling
+    // lamps provide the interior lighting.
+    var inTunnelSpan = function (worldW) { return tunnelPending && Math.abs(worldW - tunnelTargetW) < 41; };
     for (i = 0; i < LAMPS; i++) {
       lx = i * 32 - TRACK_HALF;
       x = lx + scroll.lamps;
       dy = 0.78 * trackF(dist + x, 6);
-      _tm4.makeTranslation(lx, -dy, 3.62); lampPosts.setMatrixAt(i, _tm4);
-      _tm4.makeTranslation(lx - 0.42, 2.24 - dy, 3.62); lampBulbs.setMatrixAt(i, _tm4);
+      var hideL = inTunnelSpan(dist + x);
+      _tm4.makeTranslation(lx, -dy, 3.62); if (hideL) _tm4.scale(_tzero); lampPosts.setMatrixAt(i, _tm4);
+      _tm4.makeTranslation(lx - 0.42, 2.24 - dy, 3.62); if (hideL) _tm4.scale(_tzero); lampBulbs.setMatrixAt(i, _tm4);
       lampGlows[i].y = 2.24 - dy;
+      lampGlows[i].hide = hideL;
     }
     lampPosts.instanceMatrix.needsUpdate = true;
     lampBulbs.instanceMatrix.needsUpdate = true;
@@ -1644,6 +1716,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       lx = i * 24 - TRACK_HALF;
       x = lx + scroll.side;
       _tm4.makeTranslation(lx, -0.28 * trackF(dist + x, 6), -3.62);
+      if (inTunnelSpan(dist + x)) _tm4.scale(_tzero);
       telegraph.setMatrixAt(i, _tm4);
     }
     telegraph.instanceMatrix.needsUpdate = true;
@@ -1651,11 +1724,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       lx = i * 96 - TRACK_HALF;
       x = lx + scroll.signal;
       dy = 0.28 * trackF(dist + x, 6);
-      _tm4.makeTranslation(lx, -dy, 3.62); signalPosts.setMatrixAt(i, _tm4);
-      _tm4.makeTranslation(lx, 3.45 - dy, 3.7); sigRed.setMatrixAt(i, _tm4);
-      _tm4.makeTranslation(lx, 3.16 - dy, 3.7); sigGreen.setMatrixAt(i, _tm4);
+      var hideS = inTunnelSpan(dist + x);
+      _tm4.makeTranslation(lx, -dy, 3.62); if (hideS) _tm4.scale(_tzero); signalPosts.setMatrixAt(i, _tm4);
+      _tm4.makeTranslation(lx, 3.45 - dy, 3.7); if (hideS) _tm4.scale(_tzero); sigRed.setMatrixAt(i, _tm4);
+      _tm4.makeTranslation(lx, 3.16 - dy, 3.7); if (hideS) _tm4.scale(_tzero); sigGreen.setMatrixAt(i, _tm4);
       sigGlows[i * 2].y = 3.45 - dy;
       sigGlows[i * 2 + 1].y = 3.16 - dy;
+      sigGlows[i * 2].hide = hideS;
+      sigGlows[i * 2 + 1].hide = hideS;
     }
     signalPosts.instanceMatrix.needsUpdate = true;
     sigRed.instanceMatrix.needsUpdate = true;
@@ -1665,21 +1741,22 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var viaductGroup = new THREE.Group();
   scene.add(viaductGroup);
 
-  var segGeo = (function () {
-    var parts = [];
-    function add(g, a, b, pick) { parts.push(facetColors(g, a, b, pick)); }
+  var segGeos = (function () {
+    var deck = [], piers = [], arches = [];
+    function add(list, g, a, b, pick) { list.push(facetColors(g, a, b, pick)); }
     var stonePick = function (x, y) { return clamp((y + 14) / 14, 0, 1) * 0.55 + rnd() * 0.3; };
-    // deck + cornice + ballast + parapets (x-subdivided so the curve bend stays smooth)
-    add(box(16.4, 1.0, 7.6, 0, -0.5, 0, 8), '#5a5a62', '#6e6e76', stonePick);
-    add(box(16.4, 0.26, 8.2, 0, -0.13, 0, 8), '#62626a', '#76767e', stonePick);
-    add(box(16.4, 0.22, 4.8, 0, 0.11, 0, 8), '#4a4a50', '#56565e', function () { return rnd(); });
-    add(box(16.4, 0.9, 0.35, 0, 0.55, 3.62, 8), '#62626a', '#7a7a82', stonePick);
-    add(box(16.4, 0.9, 0.35, 0, 0.55, -3.62, 8), '#62626a', '#7a7a82', stonePick);
-    // pier (left edge of each segment)
-    add(box(3.4, 13.2, 6.8, -8, -7.5, 0), '#56565e', '#5c5c64', stonePick);
-    add(box(4.0, 0.5, 7.4, -8, -1.15, 0), '#62626a', '#76767e', stonePick);
-    add(box(4.4, 1.2, 7.8, -8, -13.6, 0), '#44444c', '#62626a', stonePick);
-    // spandrel walls with arch opening
+    // Horizontal deck + cornice + ballast + parapets: uniform boxes along x, safe to
+    // scale along x for exact boundary clipping (x-subdivided for smooth curve bend).
+    add(deck, box(16.4, 1.0, 7.6, 0, -0.5, 0, 8), '#5a5a62', '#6e6e76', stonePick);
+    add(deck, box(16.4, 0.26, 8.2, 0, -0.13, 0, 8), '#62626a', '#76767e', stonePick);
+    add(deck, box(16.4, 0.22, 4.8, 0, 0.11, 0, 8), '#4a4a50', '#56565e', function () { return rnd(); });
+    add(deck, box(16.4, 0.9, 0.35, 0, 0.55, 3.62, 8), '#62626a', '#7a7a82', stonePick);
+    add(deck, box(16.4, 0.9, 0.35, 0, 0.55, -3.62, 8), '#62626a', '#7a7a82', stonePick);
+    // pier (left edge of each segment) — never scaled
+    add(piers, box(3.4, 13.2, 6.8, -8, -7.5, 0, 4), '#56565e', '#5c5c64', stonePick);
+    add(piers, box(4.0, 0.5, 7.4, -8, -1.15, 0, 4), '#62626a', '#76767e', stonePick);
+    add(piers, box(4.4, 1.2, 7.8, -8, -13.6, 0, 4), '#44444c', '#62626a', stonePick);
+    // spandrel walls with arch opening — never scaled
     var shape = new THREE.Shape();
     shape.moveTo(-6.3, -14);
     shape.lineTo(6.3, -14);
@@ -1701,30 +1778,34 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     wallGeo.translate(0, 0, -0.5);
     var w1 = wallGeo.clone(); w1.translate(0, 0, 2.9);
     var w2 = wallGeo.clone(); w2.translate(0, 0, -2.9);
-    add(w1, '#5a5a62', '#6e6e76', stonePick);
-    add(w2, '#5a5a62', '#6e6e76', stonePick);
-    // arch rings
+    add(arches, w1, '#5a5a62', '#6e6e76', stonePick);
+    add(arches, w2, '#5a5a62', '#6e6e76', stonePick);
+    // arch rings — never scaled
     var ring = new THREE.TorusGeometry(5.0, 0.28, 5, 14, Math.PI);
     var r1 = ring.clone(); r1.translate(0, -8.5, 3.42);
     var r2 = ring.clone(); r2.translate(0, -8.5, -3.42);
-    add(r1, '#5c5c64', '#7a7a82', function () { return 0.4 + rnd() * 0.4; });
-    add(r2, '#5c5c64', '#7a7a82', function () { return 0.4 + rnd() * 0.4; });
-    return mergeGeos(parts);
+    add(arches, r1, '#5c5c64', '#7a7a82', function () { return 0.4 + rnd() * 0.4; });
+    add(arches, r2, '#5c5c64', '#7a7a82', function () { return 0.4 + rnd() * 0.4; });
+    return { deck: mergeGeos(deck), piers: mergeGeos(piers), arches: mergeGeos(arches) };
   })();
 
-  var viaduct = new THREE.InstancedMesh(segGeo, stoneMat, NSEG);
-  viaduct.name = 'viaduct';
-  viaduct.castShadow = true;
-  viaduct.receiveShadow = true;
-  viaduct.customDepthMaterial = worldDepthMat;
-  (function () {
+  function makeBridgeInstances(geo, name) {
+    var im = new THREE.InstancedMesh(geo, stoneMat, NSEG);
+    im.name = name;
+    im.castShadow = true;
+    im.receiveShadow = true;
+    im.customDepthMaterial = worldDepthMat;
     var m = new THREE.Matrix4();
     for (var i = 0; i < NSEG; i++) {
       m.makeTranslation(i * SEG - TRACK_HALF, 0, 0);
-      viaduct.setMatrixAt(i, m);
+      im.setMatrixAt(i, m);
     }
-  })();
-  viaductGroup.add(viaduct);
+    viaductGroup.add(im);
+    return im;
+  }
+  var viaduct = makeBridgeInstances(segGeos.deck, 'viaduct');
+  var viaductPiers = makeBridgeInstances(segGeos.piers, 'viaductPier');
+  var viaductArches = makeBridgeInstances(segGeos.arches, 'viaductArch');
 
   // rails (uniform, no scroll needed); tessellated along x so the curve bend
   // displaces every span — a single-segment box would translate wholesale
@@ -2060,47 +2141,60 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   })();
   signalGroup.add(signalPosts); signalGroup.add(sigRed); signalGroup.add(sigGreen);
 
-  // a lonely halt the train sweeps past: platform, lamp, sign, bench, waiting figures
+  // a lonely halt: 68 m platform sitting on the bridge deck / embankment shoulder
+  // between the train (side ~1.6) and the outer parapet (3.45..3.8).
+  // Local z = 1.85..3.46, top surface y = 1.34 (car floor is 1.48, door bottom 1.45).
+  // Local x = -58..+10 covers all five car doors when halted (doors at +7, -6.6, -20.2, -33.8, -47.4).
+  var HALT_PLATFORM_TOP = 1.34;
   var haltGroup = new THREE.Group();
   scene.add(haltGroup);
   (function () {
     var parts = [];
     function add(g, a, b) { parts.push(facetColors(g, a, b, function () { return rnd(); })); }
-    add(box(16, 0.5, 2.6, 0, 0.55, 5.4), '#5a5a62', '#6e6e76');
-    add(box(16, 0.12, 2.7, 0, 0.84, 5.4), '#62626a', '#76767e');
-    add(box(16, 0.1, 0.16, 0, 0.9, 4.15), '#d99a55', '#b07a42');
-    // lamp
-    add(cylY(0.05, 0.08, 2.4, -5, 2.0, 5.6, 6), '#2a2a30', '#3a3a42');
-    add(box(0.4, 0.06, 0.06, -5.18, 3.16, 5.6), '#2a2a30', '#3a3a42');
-    // sign board
-    add(box(0.08, 1.2, 0.08, 2.6, 1.5, 5.9), '#2a2a30', '#3a3a42');
-    add(box(2.4, 0.7, 0.1, 2.6, 2.2, 5.9), '#6a4a3a', '#7a5a48');
-    // bench
-    add(box(2.6, 0.12, 0.5, -1, 1.25, 5.9), '#5a4632', '#6a5640');
-    add(box(0.12, 0.4, 0.4, -2.1, 1.05, 5.9), '#2a2a30', '#3a3a42');
-    add(box(0.12, 0.4, 0.4, 0.1, 1.05, 5.9), '#2a2a30', '#3a3a42');
-    // waiting figures (silhouettes)
-    [[0.9, 5.5], [4.6, 5.7]].forEach(function (p) {
-      add(cylY(0.16, 0.22, 1.0, p[0], 1.4, p[1], 6), '#2a2a30', '#3a3a42');
-      var head = new THREE.SphereGeometry(0.16, 8, 6); head.translate(p[0], 2.05, p[1]);
+    add(box(68, 1.3, 1.61, -24, 0.65, 2.655), '#5a5a62', '#6e6e76');
+    add(box(68, 0.08, 1.62, -24, 1.30, 2.655), '#62626a', '#76767e');
+    add(box(68, 0.012, 0.12, -24, 1.342, 2.08), '#d99a55', '#b07a42');
+    // Two lamps at mid-bay positions behind the walking lane (z = 3.28)
+    [-13.4, -40.6].forEach(function (lx) {
+      add(cylY(0.05, 0.08, 2.4, lx, HALT_PLATFORM_TOP + 1.2, 3.28, 6), '#2a2a30', '#3a3a42');
+      add(box(0.06, 0.06, 0.4, lx, 3.68, 3.1), '#2a2a30', '#3a3a42');
+    });
+    // Sign board on two legs (z = 3.32, behind the walking lane)
+    add(box(0.08, 1.7, 0.08, -28, HALT_PLATFORM_TOP + 0.85, 3.32), '#2a2a30', '#3a3a42');
+    add(box(0.08, 1.7, 0.08, -26, HALT_PLATFORM_TOP + 0.85, 3.32), '#2a2a30', '#3a3a42');
+    add(box(2.4, 0.65, 0.1, -27, 2.5, 3.32), '#6a4a3a', '#7a5a48');
+    // Benches at x = 0.2 and x = -54.5 (outside every boarding walk lane)
+    [0.2, -54.5].forEach(function (bx) {
+      add(box(2.6, 0.1, 0.42, bx, 1.8, 3.04), '#5a4632', '#6a5640');
+      add(box(0.12, 0.42, 0.38, bx - 1.05, 1.55, 3.04), '#2a2a30', '#3a3a42');
+      add(box(0.12, 0.42, 0.38, bx + 1.05, 1.55, 3.04), '#2a2a30', '#3a3a42');
+      add(box(2.6, 0.36, 0.08, bx, 2.03, 3.22), '#5a4632', '#6a5640');
+    });
+    // Waiting figures standing back from door approach lines (feet at HALT_PLATFORM_TOP)
+    [[-24.8, 3.05], [8.9, 3.0], [-52.0, 2.9]].forEach(function (p) {
+      add(cylY(0.16, 0.22, 1.0, p[0], HALT_PLATFORM_TOP + 0.5, p[1], 6), '#2a2a30', '#3a3a42');
+      var head = new THREE.SphereGeometry(0.16, 8, 6); head.translate(p[0], HALT_PLATFORM_TOP + 1.15, p[1]);
       add(head, '#6a4a3a', '#7a5a48');
     });
-    // crates
-    add(box(0.7, 0.7, 0.7, 6.2, 1.25, 5.6), '#4a3a2c', '#5a4a3c');
-    add(box(0.55, 0.55, 0.55, 6.9, 1.17, 5.9), '#3e3024', '#4e4034');
+    // Crates stacked near the far end, clear of boarding paths
+    add(box(0.7, 0.7, 0.7, -55.4, HALT_PLATFORM_TOP + 0.35, 3.05), '#4a3a2c', '#5a4a3c');
+    add(box(0.55, 0.55, 0.55, -56.3, HALT_PLATFORM_TOP + 0.275, 3.2), '#3e3024', '#4e4034');
     var mesh = new THREE.Mesh(mergeGeos(parts), stoneMat);
     mesh.receiveShadow = true;
     mesh.castShadow = true;
     mesh.customDepthMaterial = worldDepthMat;
     haltGroup.add(mesh);
-    var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), lampBulbMat);
-    bulb.position.set(-5.36, 3.12, 5.6); haltGroup.add(bulb);
-    nightGlows.push({ rec: addBGlow(-5.36, 3.12, 5.6, 2.4, 0.5, '#ffb37a', haltGroup), base: 0.5 });
-    nightGlows.push({ rec: addBGlow(2.6, 2.2, 5.98, 1.6, 0.22, '#ffe9d5', haltGroup), base: 0.22 });
+    [-13.4, -40.6].forEach(function (lx) {
+      var bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), lampBulbMat);
+      bulb.position.set(lx, 3.62, 2.94); haltGroup.add(bulb);
+      nightGlows.push({ rec: addBGlow(lx, 3.62, 2.94, 2.4, 0.5, '#ffb37a', haltGroup), base: 0.5 });
+    });
+    nightGlows.push({ rec: addBGlow(-27, 2.5, 3.22, 1.6, 0.22, '#ffe9d5', haltGroup), base: 0.22 });
     haltGroup.position.x = -60;
   })();
 
-  // boarding passengers: appear during a station dwell and walk to the doors
+  // Boarding passengers: five travellers, one per carriage door. They walk across
+  // the platform, cross the 0.2 m gap and step inside the open doorway before hiding.
   (function () {
     function figure(ca, cb) {
       var parts = [];
@@ -2114,8 +2208,17 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       haltGroup.add(m);
       return m;
     }
-    boarders.push({ mesh: figure('#241a2e', '#322640'), x0: 4.6, z0: 5.7, x1: 7.0, z1: 4.3, ph: 0 });
-    boarders.push({ mesh: figure('#32203a', '#402c4a'), x0: 0.9, z0: 5.5, x1: -6.6, z1: 4.3, ph: 0.35 });
+    var bSpec = [
+      { car: 0, x0: 5.4, z0: 2.75, ph: 0.0, col: ['#241a2e', '#322640'] },
+      { car: 1, x0: -5.2, z0: 2.80, ph: 0.06, col: ['#32203a', '#402c4a'] },
+      { car: 2, x0: -18.4, z0: 2.75, ph: 0.12, col: ['#24303e', '#344054'] },
+      { car: 3, x0: -32.0, z0: 2.80, ph: 0.18, col: ['#3a2830', '#4c3640'] },
+      { car: 4, x0: -45.4, z0: 2.75, ph: 0.24, col: ['#2a3226', '#3a4634'] }
+    ];
+    for (var bsi = 0; bsi < bSpec.length; bsi++) {
+      var bs = bSpec[bsi];
+      boarders.push({ mesh: figure(bs.col[0], bs.col[1]), car: bs.car, x0: bs.x0, z0: bs.z0, ph: bs.ph });
+    }
   })();
 
   /* ------------------------------------------------------------------ */
@@ -2496,11 +2599,41 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   // height of the laid ground under a world point (same field as buildTile).
   // profileH is sampled in WORLD x now, so tiles no longer repeat one 48 m cell
   // and no seam-matching wrap is needed.
+  // Smooth water cover in z for one biome's water zones (water sheets with outW
+  // extensions run continuously to ±1300; terminal edges taper over ~5 m of shore).
+  function biomeWaterCover(biome, z) {
+    var ws = BIOMES[biome].water, cov = 0;
+    for (var i = 0; i < ws.length; i++) {
+      var z0 = ws[i][0], z1 = ws[i][1];
+      var left = z0 <= -170 ? 1 : smooth(z0 - 2.5, z0 + 2.5, z);
+      var right = z1 >= 160 ? 1 : 1 - smooth(z1 - 2.5, z1 + 2.5, z);
+      var c = left * right;
+      if (c > cov) cov = c;
+    }
+    return cov;
+  }
+  function biomeWaterGround(biome, h, w, z) {
+    var bed = Math.min(h, w - 0.65);   // bed well below water surface inside water
+    var bank = Math.max(h, w + 0.35);  // dry bank held at least 0.35 m above water
+    return lerp(bank, bed, biomeWaterCover(biome, z));
+  }
+  // Shared water & bank shaping for ground mesh, apron, props (gH) and groundHeightAt.
+  // Blended across region boundaries over the same 20 m half-band as paramsAt so a
+  // biome change never leaves a height step along the shoreline.
+  function shapeWaterBanks(h, W, z) {
+    var r = regionAt(W), w = waterLevel(W);
+    var hs = biomeWaterGround(r.biome, h, w, z);
+    var ri = 0;
+    for (var i = 0; i < regions.length; i++) if (regions[i] === r) { ri = i; break; }
+    var qBiome = null, t = 0;
+    if (W - r.start < BLEND && ri > 0) { qBiome = regions[ri - 1].biome; t = 0.5 * (1 - (W - r.start) / BLEND); }
+    else if (r.end - W < BLEND && ri + 1 < regions.length) { qBiome = regions[ri + 1].biome; t = 0.5 * (1 - (r.end - W) / BLEND); }
+    if (qBiome) hs = lerp(hs, biomeWaterGround(qBiome, h, w, z), t);
+    return hs;
+  }
   function groundHeightAt(W, z) {
-    var p = paramsAt(W);
-    var h = profileH(p, W, z);
-    var wf = waterFactor(W, z);
-    if (wf > 0) h = lerp(h, Math.min(h, waterLevel(W) - 0.6), wf);
+    var h = profileH(paramsAt(W), W, z);
+    h = shapeWaterBanks(h, W, z);
     return corridorH(h, W, z);
   }
 
@@ -2670,9 +2803,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (rnd() < 0.6) wispAt(ctx, x + 0.8, baseY(z) + 3.4, z);
     return w;
   }
+  // Match a floating craft's mean water height and wave amplitude to the exact 8 m
+  // water column it sits in (same column base y and aWave as the water mesh shader).
+  function waterCraftParams(ctx, x, draft) {
+    var colIdx = clamp(Math.floor((x + 24) / 8), 0, 5);
+    var colCx = -24 + colIdx * 8 + 4;
+    var wl = waterLevel(ctx.w + colCx);
+    return {
+      baseY: wl - draft,
+      amp: 0.12 + 0.55 * BIOMES[regionAt(ctx.w + colCx).biome].wave
+    };
+  }
   function boatAt(ctx, x, y, z) {
     var boat = new THREE.Group();
-    boat.position.set(x, y, z);
+    var cp = waterCraftParams(ctx, x, 0.20); // 0.2 m draft on a 0.5 m hull -> 0.3 m freeboard
+    boat.position.set(x, cp.baseY, z);
     var hull = [];
     hull.push(facetColors(box(2.6, 0.5, 1.0, 0, 0.25, 0), '#3a2c24', '#4a3c34', function () { return rnd(); }));
     var prow = new THREE.ConeGeometry(0.5, 0.9, 4);
@@ -2686,7 +2831,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     bg.ti = ctx.idx;
     boatGlows.push(bg);
     ctx.group.add(boat);
-    boats.push({ group: boat, phase: rnd() * 6.28, baseY: y, amp: 0.12 + 0.55 * BIOMES[regionAt(ctx.w + x).biome].wave, ti: ctx.idx });
+    boats.push({ group: boat, phase: rnd() * 6.28, baseY: cp.baseY, amp: cp.amp, ti: ctx.idx });
     return boat;
   }
   function windmillAt(ctx, x, z) {
@@ -2775,13 +2920,66 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var rd2 = 0; rd2 < Math.round(12 * kk); rd2++) reedParts(parts, gH, rx(), rnd() < 0.5 ? -19.5 + rand(-0.6, 0.6) : -32.5 + rand(-0.6, 0.6));
     if ((variant === 1 || variant === 3) && k > 0.25) windmillAt(ctx, rx(), rand(-70, -56));
     if ((variant === 0 || variant === 2) && k > 0.25) {
+      // Proper masonry arch bridge across the river (water band -32.5..-19.5):
+      // main span z in [-33.2, -18.8], sloped approach ramps down to the raised banks,
+      // arch barrel supported on piers buried below the riverbed, and parapets on deck.
       var bx = rx();
-      parts.push(facetColors(box(1.6, 0.2, 15, bx, -12.6, -26), '#5a5a62', '#6e6e76', function () { return rnd(); }));
-      var bArch = new THREE.TorusGeometry(6.2, 0.22, 5, 12, Math.PI);
-      bArch.rotateY(Math.PI / 2); bArch.translate(bx, -13.4, -26);
-      parts.push(facetColors(bArch, '#5c5c64', '#7a7a82', function () { return rnd(); }));
-      parts.push(facetColors(box(3, 0.2, 2.4, bx + 4, -13.3, -19.5), '#3a2c24', '#4a3c34', function () { return rnd(); }));
-      boatAt(ctx, bx - 4, -13.7, -27);
+      var wlB = waterLevel(ctx.w + bx);
+      var deckY = wlB + 2.4; // deck top 2.4 m above river surface
+      var baseB = wlB - 2.2; // pier bottoms buried below riverbed
+      var springY = wlB + 0.45, crownY = deckY - 0.42, hsA = 3.9;
+      var shB = new THREE.Shape();
+      shB.moveTo(-7.2, baseB); shB.lineTo(7.2, baseB); shB.lineTo(7.2, deckY - 0.2); shB.lineTo(-7.2, deckY - 0.2); shB.closePath();
+      var holeB = new THREE.Path();
+      holeB.moveTo(-hsA, baseB); holeB.lineTo(-hsA, springY);
+      holeB.quadraticCurveTo(-hsA, crownY, 0, crownY);
+      holeB.quadraticCurveTo(hsA, crownY, hsA, springY);
+      holeB.lineTo(hsA, baseB); holeB.closePath();
+      shB.holes.push(holeB);
+      var archBarrel = new THREE.ExtrudeGeometry(shB, { depth: 2.0, bevelEnabled: false, curveSegments: 12 });
+      archBarrel.rotateY(Math.PI / 2);
+      archBarrel.translate(bx - 1.0, 0, -26);
+      parts.push(facetColors(archBarrel, '#5c5c64', '#7a7a82', function () { return rnd(); }));
+      // Main deck + parapets spanning exactly z = -33.2..-18.8
+      parts.push(facetColors(box(2.4, 0.36, 14.4, bx, deckY - 0.18, -26), '#62626a', '#76767e', function () { return rnd(); }));
+      parts.push(facetColors(box(0.2, 0.5, 14.4, bx - 1.1, deckY + 0.25, -26), '#6a6a72', '#7c7c84', function () { return rnd(); }));
+      parts.push(facetColors(box(0.2, 0.5, 14.4, bx + 1.1, deckY + 0.25, -26), '#6a6a72', '#7c7c84', function () { return rnd(); }));
+      // Sloped approach slab between exact endpoints (top at ya..yb, thickness downward)
+      function slabPrism(xc, wid, za, ya, zb, yb, thick) {
+        var xl = xc - wid / 2, xr = xc + wid / 2, bt = -thick;
+        var ctr = new THREE.Vector3(xc, (ya + yb) / 2 + bt / 2, (za + zb) / 2);
+        var P = [
+          [xl, ya + bt, za], [xr, ya + bt, za], [xr, ya, za], [xl, ya, za],
+          [xl, yb + bt, zb], [xr, yb + bt, zb], [xr, yb, zb], [xl, yb, zb]
+        ];
+        var loops = [[0, 1, 2, 3], [4, 5, 6, 7], [0, 1, 5, 4], [3, 2, 6, 7], [0, 3, 7, 4], [1, 2, 6, 5]];
+        var pos = [], tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3(), fn = new THREE.Vector3(), fc = new THREE.Vector3(), toC = new THREE.Vector3();
+        function tri(i0, i1, i2) {
+          var a = P[i0], b = P[i1], c = P[i2];
+          tmpA.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+          tmpB.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
+          fn.copy(tmpA).cross(tmpB);
+          fc.set((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3);
+          toC.copy(ctr).sub(fc);
+          if (fn.dot(toC) > 0) { var t = b; b = c; c = t; }
+          pos.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
+        }
+        for (var li = 0; li < loops.length; li++) {
+          var L = loops[li]; tri(L[0], L[1], L[2]); tri(L[0], L[2], L[3]);
+        }
+        var g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        return g;
+      }
+      [-1, 1].forEach(function (side) {
+        var zDeck = side < 0 ? -33.2 : -18.8, zEnd = side < 0 ? -40.2 : -11.8;
+        var yEnd = gH(bx, zEnd) + 0.04; // ramp end sits on ground with slab foot buried
+        parts.push(facetColors(slabPrism(bx, 2.4, zDeck, deckY, zEnd, yEnd, 0.45), '#5a5a62', '#6e6e76', function () { return rnd(); }));
+        parts.push(facetColors(slabPrism(bx - 1.1, 0.2, zDeck, deckY + 0.5, zEnd, yEnd + 0.5, 0.5), '#6a6a72', '#7c7c84', function () { return rnd(); }));
+        parts.push(facetColors(slabPrism(bx + 1.1, 0.2, zDeck, deckY + 0.5, zEnd, yEnd + 0.5, 0.5), '#6a6a72', '#7c7c84', function () { return rnd(); }));
+      });
+      // Moored boat well clear of the bridge arch side (bow stays >2 m from bridge)
+      boatAt(ctx, bx - 5.2, 0, -26);
     }
     var ms = new THREE.Sprite(new THREE.SpriteMaterial({ map: mistTex, color: '#9aa4b0', transparent: true, opacity: 0.1, depthWrite: false, fog: true }));
     ms.position.set(rx(), -13.2, -26 + rand(-4, 4));
@@ -3022,7 +3220,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // channel buoy with a red lamp, bobbing
     if (rnd() < 0.7 && k > 0.25) {
       var buoy = new THREE.Group();
-      buoy.position.set(rx(), -13.6, (rnd() < 0.5 ? -1 : 1) * rand(16, 40));
+      var bwx = rx(), bpB = waterCraftParams(ctx, bwx, 0.16);
+      buoy.position.set(bwx, bpB.baseY, (rnd() < 0.5 ? -1 : 1) * rand(16, 40));
       var bh = [];
       bh.push(facetColors(cylY(0.3, 0.5, 1.0, 0, 0.5, 0, 6), '#6a2a2a', '#8a3a3a', function () { return rnd(); }));
       bh.push(facetColors(cylY(0.05, 0.05, 0.8, 0, 1.3, 0, 4), '#2a2a30', '#3a3a42', function () { return rnd(); }));
@@ -3033,12 +3232,13 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       bg.ti = ctx.idx;
       boatGlows.push(bg);
       ctx.group.add(buoy);
-      boats.push({ group: buoy, phase: rnd() * 6.28, baseY: -13.82, amp: 0.67, ti: ctx.idx });
+      boats.push({ group: buoy, phase: rnd() * 6.28, baseY: bpB.baseY, amp: bpB.amp, ti: ctx.idx });
     }
     // distant ship silhouette on the horizon
     if (rnd() < 0.4 && k > 0.25) {
       var ship = new THREE.Group();
-      ship.position.set(rx(), -13.4, (rnd() < 0.5 ? -1 : 1) * rand(66, 82));
+      var swx = rx(), spS = waterCraftParams(ctx, swx, 0.35);
+      ship.position.set(swx, spS.baseY, (rnd() < 0.5 ? -1 : 1) * rand(66, 82));
       var sh = [];
       sh.push(facetColors(box(7, 1.1, 1.6, 0, 0.55, 0), '#1c1826', '#282234', function () { return rnd(); }));
       sh.push(facetColors(box(1.6, 1.2, 1.2, -1.5, 1.6, 0), '#241e30', '#302840', function () { return rnd(); }));
@@ -3050,7 +3250,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       sg.ti = ctx.idx;
       boatGlows.push(sg);
       ctx.group.add(ship);
-      boats.push({ group: ship, phase: rnd() * 6.28, baseY: -13.7, amp: 0.45, ti: ctx.idx });
+      boats.push({ group: ship, phase: rnd() * 6.28, baseY: spS.baseY, amp: spS.amp, ti: ctx.idx });
     }
   }
 
@@ -3132,7 +3332,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
   function buildTile(idx, w) {
     var group = new THREE.Group();
-    var parts = [], propParts = [], winParts = [];
+    var parts = [], propParts = [], winParts = [], abutParts = [];
     var glowStart = glowRecs.length;
     var tileWinMat = bendify(villageWinMat.clone());
     if (villageWinMats[idx]) villageWinMats[idx].dispose();
@@ -3143,13 +3343,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       dawn: 5 + rand(-0.3, 0.3),
       f: 0
     };
-    var gH = function (x, z) {
-      var wx = w + x;
-      var h = profileH(paramsAt(wx), wx, z);
-      var wf = waterFactor(wx, z);
-      if (wf > 0) h = lerp(h, Math.min(h, waterLevel(wx) - 0.6), wf);
-      return corridorH(h, wx, z);
-    };
+    var gH = function (x, z) { return groundHeightAt(w + x, z); };
     _tileGH = gH;
     var ctx = { idx: idx, w: w, group: group, parts: propParts, flat: [], winParts: winParts, grass: [], gH: gH };
 
@@ -3164,11 +3358,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var i = 0; i < pos.count; i++) {
       var x = pos.getX(i), z = pos.getZ(i) - 5;
       var wx = w + x; // world x: neighbours hash the shared seam column identically
-      var p = paramsAt(wx);
-      var y = profileH(p, wx, z);
-      var wf = waterFactor(wx, z);
-      if (wf > 0) y = lerp(y, Math.min(y, waterLevel(wx) - 0.6), wf);
-      y = corridorH(y, wx, z);
+      var y = groundHeightAt(wx, z);
+      var p = paramsAt(wx); // refresh shared palette sample after groundHeightAt
       pos.setY(i, y);
       pos.setZ(i, z);
       // deterministic low-amplitude tint instead of rnd() * 0.4 speckle
@@ -3191,8 +3382,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var ap = ag.attributes.position, acol = new Float32Array(ap.count * 3), acc = new THREE.Color();
       for (var ai = 0; ai < ap.count; ai++) {
         var ax = ap.getX(ai), az = ap.getZ(ai) + (side[0] + side[1]) / 2;
+        var ah = groundHeightAt(w + ax, az);
         var ap2 = paramsAt(w + ax);
-        var ah = profileH(ap2, w + ax, az);
         ap.setY(ai, ah);
         acc.copy(ap2.cA).lerp(ap2.cB, clamp((ah + 14.6) * 0.8, 0, 1) * 0.5);
         acol[ai * 3] = acc.r; acol[ai * 3 + 1] = acc.g; acol[ai * 3 + 2] = acc.b;
@@ -3216,7 +3407,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var zones = BIOMES[wbiome].water;
       var wamp = 0.12 + 0.55 * BIOMES[wbiome].wave;
       for (var zi = 0; zi < zones.length; zi++) {
-        var qD = zones[zi][1] - zones[zi][0];
+        // On terminal edges extend the water sheet 4 m into the bank so the shore is
+        // where rising bank terrain clips the surface (hides the sheet's outer rim).
+        var zA = zones[zi][0], zB = zones[zi][1];
+        if (zA > -170) zA -= 4;
+        if (zB < 160) zB += 4;
+        var qD = zB - zA;
         var q = new THREE.PlaneGeometry(8, qD, 4, Math.max(2, Math.round(qD / 4)));
         // keep texel density identical to the old 48x13 river across columns
         var quv = q.attributes.uv;
@@ -3224,7 +3420,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           quv.setXY(qi, (col + quv.getX(qi)) / 6, quv.getY(qi) * qD / 13);
         }
         q.rotateX(-Math.PI / 2);
-        q.translate(cx, waterLevel(w + cx), (zones[zi][0] + zones[zi][1]) / 2);
+        q.translate(cx, waterLevel(w + cx), (zA + zB) / 2);
         q = q.toNonIndexed();
         var wav = new Float32Array(q.attributes.position.count);
         for (qi = 0; qi < wav.length; qi++) wav[qi] = wamp;
@@ -3234,7 +3430,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     // where a water band reaches the edge of the sampled ground, continue it
     // over the apron so the sea (or a big lake) meets the fog, not a dry rim
-    var wlC = waterLevel(w);
     var outW = [];
     for (var ocol = 0; ocol < 6; ocol++) {
       var ocx = -24 + ocol * 8 + 4;
@@ -3249,7 +3444,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
           var euv = eq.attributes.uv;
           for (var eqi = 0; eqi < euv.count; eqi++) euv.setXY(eqi, (ocol + euv.getX(eqi)) / 6, euv.getY(eqi) * eD / 13);
           eq.rotateX(-Math.PI / 2);
-          eq.translate(ocx, wlC, (e0 + e1) / 2);
+          eq.translate(ocx, waterLevel(w + ocx), (e0 + e1) / 2);
           eq = eq.toNonIndexed();
           var ew = new Float32Array(eq.attributes.position.count);
           for (eqi = 0; eqi < ew.length; eqi++) ew[eqi] = oamp;
@@ -3273,9 +3468,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (s1 > s0 && trackAt(rScan.start + 0.01) === 'ground') embankmentParts(parts, w, s0 - w, s1 - w);
       var B = rScan.end;
       if (B > w - 24 && B < w + 24 && trackAt(B - 1) !== trackAt(B + 1)) {
+        // Abutment top sits at ballast height (0.22 m, flush with bridge ballast and
+        // under sleeper bottoms at 0.22) — never rising above the 0.50 m rail head.
         var lx = B - w, bot = Math.min(gH(lx, 0), -2) - 1.2;
-        propParts.push(facetColors(box(2.4, 1.3 - bot, 8.8, lx, (1.3 + bot) / 2, 0), '#5a5a62', '#6e6e76', stonePickT));
-        propParts.push(facetColors(box(2.8, 0.3, 9.2, lx, 1.15, 0), '#62626a', '#76767e', stonePickT));
+        abutParts.push(facetColors(box(2.4, 0.14 - bot, 8.4, lx, (0.14 + bot) / 2, 0), '#5a5a62', '#6e6e76', stonePickT));
+        abutParts.push(facetColors(box(2.8, 0.08, 8.8, lx, 0.18, 0), '#62626a', '#76767e', stonePickT));
       }
       var rPrev = rScan;
       if (rScan.end >= w + 24) break;
@@ -3308,6 +3505,15 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       merged.castShadow = true;
       merged.customDepthMaterial = worldDepthMat;
       group.add(merged);
+    }
+    if (abutParts.length) {
+      // stoneMat snow mode respects the cleared plow channel on top of the abutment
+      var abutMesh = new THREE.Mesh(mergeGeos(abutParts), stoneMat);
+      abutMesh.name = 'abutment';
+      abutMesh.receiveShadow = true;
+      abutMesh.castShadow = true;
+      abutMesh.customDepthMaterial = worldDepthMat;
+      group.add(abutMesh);
     }
     if (ctx.flat.length) {
       var flatMesh = new THREE.Mesh(mergeGeos(ctx.flat), groundMat);
@@ -3349,7 +3555,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       if (o.geometry) o.geometry.dispose();
       if (o.material && o.material !== stoneMat && o.material !== groundMat && o.material !== propMat && o.material !== bedMat && o.material !== darkMat &&
           o.material !== riverMat && o.material !== lampBulbMat && o.material !== sigRedMat &&
-          o.material !== foamMat && o.material !== lavaMat && villageWinMats.indexOf(o.material) < 0) {
+          o.material !== foamMat && o.material !== lavaMat && o.material !== grassMat && villageWinMats.indexOf(o.material) < 0) {
         o.material.dispose();
       }
     });
@@ -3733,27 +3939,36 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     // differently from outside as well
     add(box(12.6, 0.4, 2.9, 0, 1.15, 0), '#241a2e', '#322640');
     // side panels only: a full-width slab would cut the cabin in half inside
-    add(box(12.62, 0.14, 0.06, 0, 1.66, 1.56), th.accent, th.accent);
+    add(box(5.25, 0.14, 0.06, -3.625, 1.66, 1.56), th.accent, th.accent);
+    add(box(5.25, 0.14, 0.06, 3.625, 1.66, 1.56), th.accent, th.accent);
     add(box(12.62, 0.14, 0.06, 0, 1.66, -1.56), th.accent, th.accent);
     add(box(0.06, 0.14, 3.1, 6.29, 1.66, 0), th.accent, th.accent);
     add(box(0.06, 0.14, 3.1, -6.29, 1.66, 0), th.accent, th.accent);
 
     // interior shell: floor, lower/upper bands, pillars, ceiling, end walls
+    // Platform side (+z) keeps a clear 1.94 m doorway (x in [-0.97, 0.97]) from floor to header.
     addI(box(12.4, 0.12, 3.0, 0, 1.42, 0), '#3a2634', '#46303e');
-    add(box(12.6, 0.85, 0.12, 0, 1.875, 1.5), th.wallA, th.wallB);
+    add(box(5.3, 0.85, 0.12, -3.65, 1.875, 1.5), th.wallA, th.wallB);
+    add(box(5.3, 0.85, 0.12, 3.65, 1.875, 1.5), th.wallA, th.wallB);
     add(box(12.6, 0.85, 0.12, 0, 1.875, -1.5), th.wallA, th.wallB);
     add(box(12.6, 0.45, 0.12, 0, 3.625, 1.5), '#cdbfa2', '#dbcdb0');
     add(box(12.6, 0.45, 0.12, 0, 3.625, -1.5), '#cdbfa2', '#dbcdb0');
-    // wood wainscot under the windows
-    addI(box(12.5, 0.46, 0.05, 0, 1.7, 1.44), '#8a6a52', '#9c7c62');
+    // wood wainscot under the windows (interrupted at the platform doorway)
+    add(box(5.2, 0.46, 0.05, -3.6, 1.7, 1.44), '#8a6a52', '#9c7c62');
+    add(box(5.2, 0.46, 0.05, 3.6, 1.7, 1.44), '#8a6a52', '#9c7c62');
     addI(box(12.5, 0.46, 0.05, 0, 1.7, -1.44), '#8a6a52', '#9c7c62');
-    addI(box(12.5, 0.05, 0.09, 0, 1.94, 1.45), brassA, brassB);
+    add(box(5.2, 0.05, 0.09, -3.6, 1.94, 1.45), brassA, brassB);
+    add(box(5.2, 0.05, 0.09, 3.6, 1.94, 1.45), brassA, brassB);
     addI(box(12.5, 0.05, 0.09, 0, 1.94, -1.45), brassA, brassB);
     for (var p = -6; p <= 6; p += 2) {
-      add(box(0.5, 1.1, 0.12, p, 2.85, 1.5), th.wallA, th.wallB);
+      if (p !== 0) add(box(0.5, 1.1, 0.12, p, 2.85, 1.5), th.wallA, th.wallB);
       add(box(0.5, 1.1, 0.12, p, 2.85, -1.5), th.wallA, th.wallB);
     }
-    add(box(12.6, 0.06, 0.18, 0, 2.32, 1.44), brassA, brassB);
+    // Solid wall piers flanking the doorway between opening (±1.0) and pillars p=±2 (±1.75)
+    add(box(0.75, 1.1, 0.12, -1.375, 2.85, 1.5), th.wallA, th.wallB);
+    add(box(0.75, 1.1, 0.12, 1.375, 2.85, 1.5), th.wallA, th.wallB);
+    add(box(5.2, 0.06, 0.18, -3.6, 2.32, 1.44), brassA, brassB);
+    add(box(5.2, 0.06, 0.18, 3.6, 2.32, 1.44), brassA, brassB);
     add(box(12.6, 0.06, 0.18, 0, 2.32, -1.44), brassA, brassB);
     // barrel-vault ceiling lining. Only the upper half-arc is built: the
     // lower half of a full tube would hang down into the cabin as a dark
@@ -3808,9 +4023,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     addI(box(10.4, 0.04, 2.3, 0, 1.5, 0), th.rugA, th.rugB);
     addI(box(10.4, 0.03, 0.07, 0, 1.52, 1.13), brassA, brassB);
     addI(box(10.4, 0.03, 0.07, 0, 1.52, -1.13), brassA, brassB);
-    // curtains in pairs at every window bay
+    // curtains in pairs at real window bays (platform side has doors at cu = ±1)
     for (var cu = -5; cu <= 5; cu += 2) {
       [1, -1].forEach(function (cz) {
+        if (cz > 0 && Math.abs(cu) === 1) return;
         addI(box(0.22, 1.16, 0.08, cu - 0.72, 2.92, cz * 1.4), th.accent, th.wallA);
         addI(box(0.22, 1.16, 0.08, cu + 0.72, 2.92, cz * 1.4), th.accent, th.wallA);
       });
@@ -3847,13 +4063,14 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(cylY(0.15, 0.19, 0.26, pp[0], 1.6, pp[1], 8), '#6a4a3a', '#7a5a48');
       addI(new THREE.ConeGeometry(0.32, 0.66, 7).translate(pp[0], 2.06, pp[1]), '#2f5a3a', '#3d6f4a');
     });
-    // brass skirting along both walls
-    addI(box(12.5, 0.06, 0.05, 0, 1.52, 1.45), brassA, brassB);
+    // brass skirting along both walls (clear of the platform doorway)
+    addI(box(5.2, 0.06, 0.05, -3.6, 1.52, 1.45), brassA, brassB);
+    addI(box(5.2, 0.06, 0.05, 3.6, 1.52, 1.45), brassA, brassB);
     addI(box(12.5, 0.06, 0.05, 0, 1.52, -1.45), brassA, brassB);
-    // curtain tie-backs on every bay
+    // curtain tie-backs on real window bays
     for (var tb = -5; tb <= 5; tb += 2) {
       [-0.72, 0.72].forEach(function (to) {
-        addI(box(0.26, 0.05, 0.07, tb + to, 2.36, 1.37), brassA, brassB);
+        if (Math.abs(tb) !== 1) addI(box(0.26, 0.05, 0.07, tb + to, 2.36, 1.37), brassA, brassB);
         addI(box(0.26, 0.05, 0.07, tb + to, 2.36, -1.37), brassA, brassB);
       });
     }
@@ -3868,21 +4085,23 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(cylY(0.075, 0.09, 0.12, sp[0], 2.36, sp[1] * 1.37, 8), '#8a5a3a', '#9a6a48');
       addI(new THREE.ConeGeometry(0.14, 0.24, 6).translate(sp[0], 2.54, sp[1] * 1.37), '#3d6f4a', '#4a8058');
     });
-    // wall sconces and a framed picture on the solid middle wall. The last two
-    // cars build their own feature there (back bar / shoji), so they skip this.
+    // Wall art and sconces mount on real solid pillars (pillars sit at even x, and the
+    // clear strip between neighbouring curtains is 0.34 m wide). Only narrow pieces
+    // fit there without crossing glass or curtains; they skip cars 4/5's end features.
     if (idx < 3) {
-      [-1.7, 1.7].forEach(function (sx) {
+      [-2.0, 2.0].forEach(function (sx) {
         [1, -1].forEach(function (sz) {
-          addI(box(0.09, 0.28, 0.07, sx, 2.86, sz * 1.44), brassA, brassB);
-          addI(cylY(0.09, 0.14, 0.15, sx, 3.0, sz * 1.35, 10), '#f2dcbc', '#ffe7c8');
+          addI(box(0.08, 0.26, 0.04, sx, 2.86, sz * 1.425), brassA, brassB);
+          addI(cylY(0.07, 0.11, 0.13, sx, 2.98, sz * 1.33, 10), '#f2dcbc', '#ffe7c8');
         });
       });
-      addI(box(1.5, 1.0, 0.06, -0.15, 2.9, -1.43), brassA, brassB);
-      addI(box(1.36, 0.86, 0.03, -0.15, 2.9, -1.41), '#ddd3bd', '#e8dfcb');
-      addI(box(1.14, 0.64, 0.02, -0.15, 2.93, -1.4), '#9fb2bd', '#adc0ca');
-      addI(box(1.14, 0.2, 0.02, -0.15, 2.71, -1.395), '#5d7a5c', '#6a8768');
-      addI(box(1.14, 0.08, 0.02, -0.15, 2.62, -1.392), th.accent, th.accent);
-      addI(box(0.24, 0.05, 0.02, -0.15, 2.34, -1.398), brassA, brassB);
+      // Narrow framed picture centred on the river-side middle pillar p = 0
+      addI(box(0.30, 0.84, 0.03, 0, 2.86, -1.43), brassA, brassB);
+      addI(box(0.24, 0.76, 0.015, 0, 2.86, -1.41), '#ddd3bd', '#e8dfcb');
+      addI(box(0.19, 0.62, 0.012, 0, 2.88, -1.402), '#9fb2bd', '#adc0ca');
+      addI(box(0.19, 0.16, 0.008, 0, 2.67, -1.395), '#5d7a5c', '#6a8768');
+      addI(box(0.19, 0.05, 0.006, 0, 2.60, -1.393), th.accent, th.accent);
+      addI(box(0.12, 0.025, 0.01, 0, 2.39, -1.40), brassA, brassB);
     }
     // overhead lights: slim brass stems with small glowing opal shades
     var lampMat = new THREE.MeshStandardMaterial({
@@ -3984,7 +4203,6 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addI(cylY(0.035, 0.045, 0.16, tx, 2.28, 0, 8), brassA, brassB);
         addI(cylY(0.02, 0.02, 0.08, tx, 2.39, 0, 6), '#ffe0b0', '#fff0d0');
         [1, -1].forEach(function (cz) {
-          if (cz < 0) return;
           addI(box(0.66, 0.4, 0.56, tx, 1.72, cz * 0.82), th.seatA, th.seatB);
           addI(box(0.66, 0.36, 0.1, tx, 1.96, cz * 1.1), th.seatA, th.seatB);
           addI(box(0.58, 0.08, 0.48, tx, 1.95, cz * 0.82), th.seatB, th.seatA);
@@ -4014,11 +4232,11 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(cylY(0.016, 0.016, 0.08, 0.62, 2.35, -0.55, 6), '#2f4a34', '#3d5c40');
       addI(cylY(0.03, 0.03, 0.1, 0.62, 2.12, -0.55, 8), brassA, brassB);
       addI(cylY(0.012, 0.012, 0.06, 0.62, 2.2, -0.55, 6), '#fff0c8', '#fff8e0');
-      // two chairs flanking the table
-      [[0.62, 0.28], [0.62, -1.4]].forEach(function (ch2) {
-        addI(box(0.6, 0.36, 0.5, ch2[0], 1.68, ch2[1]), th.seatA, th.seatB);
-        addI(box(0.54, 0.07, 0.44, ch2[0], 1.88, ch2[1]), th.seatB, th.seatA);
-        addI(box(0.6, 0.4, 0.08, ch2[0], 1.98, ch2[1] + (ch2[1] < -0.5 ? -0.21 : 0.21)), th.seatA, th.seatB);
+      // two chairs flanking the table (both stay inside the carriage wall & curtains)
+      [[0.62, 0.08], [0.62, -1.06]].forEach(function (ch2) {
+        addI(box(0.56, 0.36, 0.5, ch2[0], 1.68, ch2[1]), th.seatA, th.seatB);
+        addI(box(0.5, 0.07, 0.44, ch2[0], 1.88, ch2[1]), th.seatB, th.seatA);
+        addI(box(0.52, 0.4, 0.08, ch2[0], 1.98, ch2[1] + (ch2[1] < -0.5 ? -0.22 : 0.22)), th.seatA, th.seatB);
       });
       // folded napkin and a small printed menu at the table for two
       addI(box(0.2, 0.018, 0.13, 0.28, 2.083, -0.42), '#f2ead8', '#fff5e2');
@@ -4038,25 +4256,35 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         addI(cylY(0.05, 0.06, 0.09, bx2 + 0.9, 2.5, -1.3, 8), brassA, brassB);
         addI(cylY(0.08, 0.1, 0.09, bx2 + 0.9, 2.58, -1.3, 8), '#ffdcae', '#fff0d0');
       });
-      addI(box(1.7, 0.07, 0.6, -1.4, 2.08, 1.2), th.wood, th.woodB);
+      // Writing desk sits under positive-side window w=-3, clear of the doorway (x∈[-1,1])
+      addI(box(1.7, 0.07, 0.6, -3.0, 2.08, 1.2), th.wood, th.woodB);
+      addI(box(0.1, 0.56, 0.5, -3.8, 1.8, 1.2), th.wood, th.woodB);
       addI(box(0.1, 0.56, 0.5, -2.2, 1.8, 1.2), th.wood, th.woodB);
-      addI(box(0.1, 0.56, 0.5, -0.6, 1.8, 1.2), th.wood, th.woodB);
-      addI(box(0.42, 0.4, 0.42, -1.4, 1.72, 0.66), th.seatA, th.seatB);
-      addI(box(0.3, 0.04, 0.22, -1.6, 2.13, 1.2), '#e6ddc8', '#f2ecda');
-      addI(box(1.7, 1.05, 0.32, -1.5, 2.16, 1.26), th.wood, th.woodB);
-      for (var bk = 0; bk < 7; bk++) {
-        addI(box(0.13, 0.4, 0.2, -2.2 + bk * 0.19, 2.04, 1.08), bk % 2 ? '#7a3a3a' : '#2f4a5a', bk % 2 ? '#8a4a4a' : '#3d5a6a');
+      addI(box(0.42, 0.4, 0.42, -3.0, 1.72, 0.66), th.seatA, th.seatB);
+      addI(box(0.3, 0.04, 0.22, -3.2, 2.13, 1.2), '#e6ddc8', '#f2ecda');
+      // Low open bookcase against the positive wall below the window sill (top < 2.30),
+      // with shelves and books that sit on boards instead of intersecting a solid block.
+      addI(box(1.56, 0.76, 0.03, 2.6, 1.88, 1.425), th.wood, th.woodB);
+      addI(box(1.6, 0.04, 0.26, 2.6, 1.52, 1.30), th.wood, th.woodB);
+      addI(box(1.6, 0.04, 0.26, 2.6, 1.92, 1.30), th.wood, th.woodB);
+      addI(box(1.6, 0.04, 0.26, 2.6, 2.26, 1.30), th.wood, th.woodB);
+      addI(box(0.04, 0.78, 0.26, 1.82, 1.89, 1.30), th.wood, th.woodB);
+      addI(box(0.04, 0.78, 0.26, 3.38, 1.89, 1.30), th.wood, th.woodB);
+      for (var bk = 0; bk < 8; bk++) {
+        addI(box(0.12, 0.32, 0.18, 1.96 + bk * 0.18, 1.70, 1.29), bk % 2 ? '#7a3a3a' : '#2f4a5a', bk % 2 ? '#8a4a4a' : '#3d5a6a');
       }
-      addI(box(1.7, 0.05, 0.05, -1.5, 2.7, 1.1), brassA, brassB);
+      for (var bk2 = 0; bk2 < 6; bk2++) {
+        addI(box(0.12, 0.26, 0.18, 2.02 + bk2 * 0.2, 2.07, 1.29), bk2 % 2 ? '#2f4a5a' : '#6a4a3a', '#3d5a6a');
+      }
       // reading lamp, timetable and slippers beside the writing desk
-      addI(cylY(0.09, 0.11, 0.04, -2.0, 2.14, 1.2, 10), brassA, brassB);
-      addI(cylY(0.018, 0.022, 0.3, -2.0, 2.3, 1.2, 8), brassA, brassB);
-      addI(cylY(0.1, 0.15, 0.14, -2.0, 2.48, 1.2, 10), '#ffdcae', '#fff0d0');
-      addI(box(0.34, 0.012, 0.24, -1.25, 2.125, 1.2), '#e6ddc8', '#f2ecda');
-      addI(box(0.3, 0.035, 0.2, -1.25, 2.15, 1.2), '#2f4a5a', '#3d5a6a');
-      [-1.72, -1.48].forEach(function (sx, si) {
-        addI(box(0.16, 0.05, 0.3, sx, 1.57, 0.82 + si * 0.04), '#6a4a5a', '#7a5a6a');
-        addI(box(0.16, 0.06, 0.14, sx, 1.61, 0.7 + si * 0.04), '#7a5a6a', '#8a6a7a');
+      addI(cylY(0.09, 0.11, 0.04, -3.6, 2.14, 1.2, 10), brassA, brassB);
+      addI(cylY(0.018, 0.022, 0.3, -3.6, 2.3, 1.2, 8), brassA, brassB);
+      addI(cylY(0.1, 0.15, 0.14, -3.6, 2.48, 1.2, 10), '#ffdcae', '#fff0d0');
+      addI(box(0.34, 0.012, 0.24, -2.85, 2.125, 1.2), '#e6ddc8', '#f2ecda');
+      addI(box(0.3, 0.035, 0.2, -2.85, 2.15, 1.2), '#2f4a5a', '#3d5a6a');
+      [-3.72, -3.50].forEach(function (sx, si) {
+        addI(box(0.16, 0.05, 0.3, sx, 1.57, 0.72 + si * 0.04), '#6a4a5a', '#7a5a6a');
+        addI(box(0.16, 0.06, 0.14, sx, 1.61, 0.60 + si * 0.04), '#7a5a6a', '#8a6a7a');
       });
       // small ottoman tucked against the far wall
       addI(box(1.6, 0.38, 0.46, 0.9, 1.68, -1.22), th.seatA, th.seatB);
@@ -4072,25 +4300,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       addI(box(0.24, 0.05, 0.22, 0.95, 2.14, -0.5), '#2f4a5a', '#3d5a6a');
       addI(box(0.72, 0.34, 0.05, 0.62, 2.18, -0.79), '#6b4a3a', '#7d5a46');
     } else if (idx === 3) {
-      // bar car: a mirrored back bar with bottles, a neon strip, a counter
-      // along the far window and stools in front of it
-      addI(box(2.66, 1.58, 0.08, 0.1, 2.94, -1.43), '#4a3a58', '#5a4a68');
-      addI(box(2.42, 1.34, 0.04, 0.1, 2.94, -1.4), '#8a7a9a', '#9a8aaa');
-      addI(box(2.8, 0.09, 0.12, 0.1, 3.76, -1.4), brassA, brassB);
-      addI(box(2.8, 0.09, 0.12, 0.1, 2.14, -1.4), brassA, brassB);
-      addI(box(2.3, 0.05, 0.18, 0.1, 2.24, -1.34), th.wood, th.woodB);
+      // bar car: back-bar mirror and bottle shelf mounted on the solid END wall
+      // (x ≈ -6.1, facing +x into the cabin), leaving all river windows open;
+      // low counter and stools stay under the far window below the sill.
+      addI(box(0.05, 1.08, 1.76, -6.105, 2.78, 0), '#4a3a58', '#5a4a68');
+      addI(box(0.02, 0.96, 1.56, -6.075, 2.78, 0), '#8a7a9a', '#9a8aaa');
+      addI(box(0.06, 0.05, 1.76, -6.09, 3.34, 0), brassA, brassB);
+      addI(box(0.22, 0.05, 1.7, -6.01, 2.24, 0), th.wood, th.woodB);
       for (var barB = 0; barB < 7; barB++) {
-        addI(cylY(0.035, 0.04, 0.26, -1.0 + barB * 0.36, 2.32, -1.3, 8),
+        addI(cylY(0.035, 0.04, 0.26, -6.01, 2.395, -0.72 + barB * 0.24, 8),
           barB % 2 ? '#8a4a2a' : '#2f5a3a', barB % 2 ? '#9a5a38' : '#3d6a4a');
       }
-      var neonBar = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.045, 0.045),
+      var neonBar = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.045, 1.6),
         new THREE.MeshBasicMaterial({ color: th.cove || '#82e2ff' }));
-      neonBar.position.set(0.1, 3.66, -1.4);
+      neonBar.position.set(-6.05, 3.40, 0);
       g.add(neonBar);
-      var backLit = new THREE.Mesh(new THREE.PlaneGeometry(2.3, 1.1),
-        new THREE.MeshBasicMaterial({ color: '#4e3c62' }));
-      backLit.position.set(0.1, 2.95, -1.39);
-      g.add(backLit);
       // counter under the far window
       addI(box(4.1, 0.1, 0.64, -1.3, 2.13, -1.02), '#4a3a58', '#5a4a68');
       addI(box(4.1, 0.6, 0.12, -1.3, 1.82, -0.73), '#3a2b46', '#4a3a58');
@@ -4136,22 +4360,19 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       // cushions, a bonsai and glowing paper lanterns
       addI(box(10.6, 0.04, 2.44, 0, 1.54, 0), '#b3a269', '#c2b077');
       for (var tm2 = -4.5; tm2 <= 4.5; tm2 += 1.5) addI(box(0.035, 0.02, 2.44, tm2, 1.57, 0), '#6f5c36', '#806c44');
-      // shoji screen behind the passenger, so the window stays open
-      addI(box(4.6, 2.05, 0.06, 0, 2.55, 1.43), th.wood, th.woodB);
-      addI(box(4.36, 1.86, 0.03, 0, 2.55, 1.4), '#efe6d2', '#f7f0de');
-      for (var sj = -4; sj <= 4; sj++) addI(box(0.035, 1.86, 0.03, sj * 0.49, 2.55, 1.385), th.wood, th.woodB);
-      for (var sjf = 0; sjf < 3; sjf++) addI(box(4.36, 0.035, 0.03, 0, 1.87 + sjf * 0.62, 1.385), th.wood, th.woodB);
-      // hanging scroll and a low cabinet with a vase on the middle wall
-      // shoji screen set into the solid middle wall, with a hanging scroll
-      // in front of it (the windows either side keep the vista open)
-      addI(box(1.94, 1.98, 0.05, 0.05, 2.86, -1.44), th.wood, th.woodB);
-      addI(box(1.78, 1.82, 0.03, 0.05, 2.86, -1.42), '#efe6d2', '#f7f0de');
-      for (var sjm = -3; sjm <= 3; sjm++) addI(box(0.03, 1.82, 0.03, 0.05 + sjm * 0.26, 2.86, -1.405), th.wood, th.woodB);
-      for (var sjfm = 0; sjfm < 4; sjfm++) addI(box(1.78, 0.03, 0.03, 0.05, 2.13 + sjfm * 0.46, -1.405), th.wood, th.woodB);
-      addI(box(0.56, 1.34, 0.03, -0.42, 2.92, -1.38), '#3a2f24', '#4a3d2e');
-      addI(box(0.52, 1.3, 0.02, -0.42, 2.92, -1.365), '#efe6d2', '#f7f0de');
-      addI(box(0.2, 0.62, 0.01, -0.42, 3.0, -1.355), '#4a4038', '#585048');
-      addI(box(0.66, 0.04, 0.04, -0.42, 3.62, -1.36), '#5a4a36', '#6a5a48');
+      // Freestanding shoji partition near the end of the car (runs along z at x=4.95),
+      // so it never blocks the centre platform doorway or any side window.
+      addI(box(0.06, 1.72, 1.64, 4.95, 2.38, 0), th.wood, th.woodB);
+      addI(box(0.03, 1.54, 1.46, 4.91, 2.38, 0), '#efe6d2', '#f7f0de');
+      for (var sj = -3; sj <= 3; sj++) addI(box(0.025, 1.54, 0.03, 4.89, 2.38, sj * 0.22), th.wood, th.woodB);
+      for (var sjf = 0; sjf < 4; sjf++) addI(box(0.025, 0.03, 1.46, 4.89, 1.85 + sjf * 0.36, 0), th.wood, th.woodB);
+      // Hanging scroll mounted on solid river-side pillar p=-2 (x=-2.0), sized to fit
+      // the clear strip between curtains above the brass sill rail; windows stay open.
+      addI(box(0.28, 1.02, 0.025, -2.0, 2.88, -1.43), '#3a2f24', '#4a3d2e');
+      addI(box(0.22, 0.92, 0.015, -2.0, 2.88, -1.412), '#efe6d2', '#f7f0de');
+      addI(box(0.07, 0.44, 0.01, -2.0, 2.90, -1.402), '#4a4038', '#585048');
+      addI(box(0.32, 0.03, 0.035, -2.0, 3.38, -1.42), '#5a4a36', '#6a5a48');
+      addI(box(0.32, 0.03, 0.035, -2.0, 2.38, -1.42), '#5a4a36', '#6a5a48');
       addI(box(1.1, 0.44, 0.42, 0.9, 1.72, -1.24), th.wood, th.woodB);
       addI(box(1.18, 0.05, 0.48, 0.9, 1.95, -1.24), '#c39a58', '#d2ab68');
       addI(cylY(0.09, 0.11, 0.22, 0.9, 2.08, -1.24, 8), '#5a4a3a', '#6a5a48');
@@ -4189,7 +4410,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         new THREE.MeshBasicMaterial({ color: '#ffe6bc' }));
       teaLan.position.set(2.5, 2.48, -1.12);
       g.add(teaLan);
-      addI(box(0.02, 0.22, 0.02, 2.5, 2.66, -1.12), '#4a3a2a', '#5a4a36');
+      addI(box(0.02, 0.78, 0.02, 2.5, 2.98, -1.16), '#4a3a2a', '#5a4a36');
       // bonsai on a stand
       addI(box(0.5, 0.34, 0.5, -2.7, 1.68, -1.1), th.wood, th.woodB);
       addI(cylY(0.16, 0.2, 0.16, -2.7, 1.93, -1.1, 8), '#5a4a3a', '#6a5a48');
@@ -4204,8 +4425,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       });
     }
 
-    // exterior brass waist + roof lines
-    add(box(12.6, 0.09, 0.16, 0, 2.28, 1.5), brassA, brassB);
+    // exterior brass waist + roof lines (split around the platform doorway)
+    add(box(5.2, 0.09, 0.16, -3.6, 2.28, 1.5), brassA, brassB);
+    add(box(5.2, 0.09, 0.16, 3.6, 2.28, 1.5), brassA, brassB);
     add(box(12.6, 0.09, 0.16, 0, 2.28, -1.5), brassA, brassB);
     add(box(12.6, 0.09, 0.16, 0, 3.56, 1.5), brassA, brassB);
     add(box(12.6, 0.09, 0.16, 0, 3.56, -1.5), brassA, brassB);
@@ -4244,19 +4466,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     })), carWinMat);
     g.add(winMesh);
 
-    // sliding plug doors on the platform side, opened during station dwells
-    var frame = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.1), new THREE.MeshStandardMaterial({ color: '#140e1c', roughness: 0.9 }));
-    frame.position.set(0, 2.45, 1.565);
-    g.add(frame);
+    // Sliding plug doors on the platform side. The doorway itself is open geometry
+    // (no solid backing plane): recessed reveal trim lines the jambs without crossing
+    // the opening, and open panels park over solid wall/pillar area without hiding windows.
+    var trimParts = [
+      facetColors(box(0.04, 1.95, 0.11, -0.99, 2.425, 1.495), brassA, brassB),
+      facetColors(box(0.04, 1.95, 0.11, 0.99, 2.425, 1.495), brassA, brassB),
+      facetColors(box(1.98, 0.05, 0.11, 0, 3.375, 1.495), brassA, brassB)
+    ];
+    var trimMesh = new THREE.Mesh(mergeGeos(trimParts), trainMat);
+    g.add(trimMesh);
     var door = { panels: [] };
     [-1, 1].forEach(function (side) {
-      var pg = facetColors(box(1.24, 2.0, 0.06, 0, 0, 0), plumA, plumB, function () { return rnd(); });
+      var pg = facetColors(box(1.0, 1.95, 0.06, 0, 0, 0), plumA, plumB, function () { return rnd(); });
       var panel = new THREE.Mesh(pg, trainMat);
-      panel.position.set(side * 0.63, 2.45, 1.6);
+      panel.position.set(side * 0.5, 2.425, 1.6);
       panel.castShadow = true;
       var pw = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.6), carWinMat);
       pw.position.set(0, 0.45, 0.035);
       panel.add(pw);
+      if (side === -1) {
+        // Meeting-stile astragal lip on the left leaf hides the centre seam when closed
+        var lip = new THREE.Mesh(facetColors(box(0.05, 1.85, 0.025, 0, 0, 0), plumA, plumB), trainMat);
+        lip.position.set(0.48, 0, 0.04);
+        panel.add(lip);
+      }
       g.add(panel);
       door.panels.push({ mesh: panel, side: side });
     });
@@ -4501,7 +4735,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
     tunnelLight = new THREE.PointLight(new THREE.Color('#ff9a5c'), 0, 90, 1.5);
     tunnelLight.position.set(0, 6.2, 0);
-    tunnelGroup.add(tunnelLight);
+    // Attach to persistent scene root: hiding tunnelGroup must not remove a visible
+    // PointLight from the light state (that changes NUM_POINT_LIGHTS and recompiles everything).
+    scene.add(tunnelLight);
     tunnelGroup.position.x = 280;
     tunnelGroup.visible = false;
   })();
@@ -4612,7 +4848,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     volcGlow = addGlow(0, VOLC_TOP - 1, 0, 28, 0.4, '#ff6a2a', volcanoGroup);
     volcLight = new THREE.PointLight(new THREE.Color('#ff6a2a'), 0, 240, 1.4);
     volcLight.position.set(0, VOLC_TOP + 4, 0);
-    volcanoGroup.add(volcLight);
+    scene.add(volcLight); // persistent root: intensity 0 when inactive, never visibility toggled
     volcanoGroup.visible = false;
   })();
 
@@ -5146,7 +5382,8 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
 
     volcGlow.scale.setScalar(26 + 30 * eruptF + 3 * Math.sin(t * 9.1) * eruptF);
     volcGlow.material.opacity = 0.32 + 0.5 * eruptF + 0.06 * Math.sin(t * 7.3);
-    volcLight.intensity = 260 * eruptF;
+    volcLight.position.set(volcanoGroup.position.x, volcanoGroup.position.y + VOLC_TOP + 4, volcanoGroup.position.z);
+    volcLight.intensity = volcanoGroup.visible ? 260 * eruptF : 0;
     lavaT.value = t;
     lavaMat.color.setScalar(0.88 + 0.55 * eruptF + 0.07 * Math.sin(t * 5.1));
 
@@ -5468,6 +5705,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     glowBatch.count = glowRecs.length;
     for (var i = 0; i < glowRecs.length; i++) {
       var r = glowRecs[i];
+      if (r.hide) { gbMat4.makeScale(0, 0, 0); glowBatch.setMatrixAt(i, gbMat4); continue; }
       r.parent.updateWorldMatrix(true, false);
       gbPos.set(r.x, r.y, r.z).applyMatrix4(r.parent.matrixWorld);
       // train halos already carry the JS centreline bend via their parent group;
@@ -5545,9 +5783,32 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   var shotMode = params.get('mode');
   if (shotMode === 'follow' || shotMode === 'ride') mode = shotMode;
 
+  // Window-seat anchors per themed carriage (car-local space), chosen clear of tables,
+  // counters and bunk frames and aimed at an open window bay rather than the x=0 pillar.
+  var RIDE_SEATS = [
+    { pos: [-0.85, 2.90, -0.35], look: [-1.0, 2.86, -1.5] }, // 客厅车 -> squarely at window w=-1
+    { pos: [2.90, 2.88, -0.35], look: [3.0, 2.85, -1.5] },   // 餐车 -> squarely at window w=3
+    { pos: [1.05, 2.88, -0.15], look: [1.0, 2.85, -1.5] },   // 卧铺车 -> middle window w=1 between berths
+    { pos: [2.95, 2.90, -0.25], look: [3.0, 2.85, -1.5] },   // 酒吧车 -> window w=3 clear of bar
+    { pos: [-1.15, 2.88, -0.25], look: [-1.2, 2.85, -1.5] }  // 茶室车 -> squarely at window w=-1
+  ];
+  function rideSeatAngles(i) {
+    var s = RIDE_SEATS[i] || RIDE_SEATS[1];
+    var dx = s.look[0] - s.pos[0], dy = s.look[1] - s.pos[1], dz = s.look[2] - s.pos[2];
+    return { yaw: Math.atan2(dx, -dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)) };
+  }
+  function applyRideSeatView(i, snap) {
+    var a = rideSeatAngles(i);
+    view.tYaw = clamp(a.yaw, -1.7, 1.7);
+    view.tPitch = clamp(a.pitch, -0.55, 0.5);
+    if (snap) { view.yaw = view.tYaw; view.pitch = view.tPitch; }
+  }
+  applyRideSeatView(rideCarIndex, mode === 'ride');
+
   function setMode(m) {
     if (m === mode) return;
     mode = m; uiSound('switch');
+    if (m === 'ride') applyRideSeatView(rideCarIndex, false);
     var btns = document.querySelectorAll('.modes button');
     for (var i = 0; i < btns.length; i++) {
       btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-mode') === m ? 'true' : 'false');
@@ -5595,32 +5856,31 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       // while the train is inside the bore, the hill would occlude a side camera:
       // glide the viewer into the tunnel behind the train to watch the lit passage
       if (tunnelF > 0.01) {
-        tunnelCamPos.set(-15, 3.9, fz * 0.4);
-        tunnelCamLook.set(14, 3.3, fz);
+        // Stand beside the carriages inside the bore (walls at |z|=4.2, arch ribs inner
+        // radius ~4.28): x=-15, z≈0 used to place the camera inside carriage 2's shell.
+        tunnelCamPos.set(-4, 2.2, fz + 3.15);
+        tunnelCamLook.set(24, 2.6, fz + 2.3);
         desiredPos.lerp(tunnelCamPos, tunnelF);
         desiredLook.lerp(tunnelCamLook, tunnelF);
       }
     } else {
       var car = cars[rideCarIndex];
-      var bob = car.position.y;
-      // follow the carriage's curve offset + yaw, but stay level: the train's
-      // banking roll would pitch a side-facing camera up and hide the horizon
-      var cyw = Math.cos(car.rotation.y), syw = Math.sin(car.rotation.y);
+      var rs = RIDE_SEATS[rideCarIndex] || RIDE_SEATS[1];
+      var ex = rs.pos[0], ey = rs.pos[1], ez = rs.pos[2];
       var cp = Math.cos(view.pitch);
-      var lx = 1.0 + Math.sin(view.yaw) * cp * 12;
-      var lz = 0.5 - Math.cos(view.yaw) * cp * 12;
-      desiredPos.set(car.position.x + cyw + 0.5 * syw, 2.45 + bob, car.position.z - syw + 0.72 * cyw);
-      desiredLook.set(car.position.x + lx * cyw + lz * syw, 2.45 + bob + Math.sin(view.pitch) * 12, car.position.z - lx * syw + lz * cyw);
-      desiredFov = view.rideFov;
-      // the eye rides fully with the banking carriage, but a passenger keeps
-      // their head mostly upright: only a quarter of the bank reaches the gaze
-      // (a full-bank gaze would pitch a side-facing view up and hide the ground)
+      var dx = Math.sin(view.yaw) * cp, dy = Math.sin(view.pitch), dz = -Math.cos(view.yaw) * cp;
+      var cyw = Math.cos(car.rotation.y), syw = Math.sin(car.rotation.y);
+      var lx0 = ex * cyw + ez * syw, lz0 = -ex * syw + ez * cyw;
+      var gx0 = dx * cyw + dz * syw, gz0 = -dx * syw + dz * cyw;
+      // Apply carriage bank around the carriage itself (not the world origin), keeping
+      // only a quarter of the bank in gaze/up so the horizon stays naturally level.
       var roll = trainGroup.rotation.x, cr = Math.cos(roll), sr = Math.sin(roll);
-      var ox = desiredLook.x - desiredPos.x, oy = desiredLook.y - desiredPos.y, oz = desiredLook.z - desiredPos.z;
-      var py = desiredPos.y, pz = desiredPos.z;
-      desiredPos.y = py * cr - pz * sr; desiredPos.z = py * sr + pz * cr;
+      var oy1 = ey * cr - lz0 * sr, oz1 = ey * sr + lz0 * cr;
+      var gy1 = dy * cr - gz0 * sr, gz1 = dy * sr + gz0 * cr;
+      desiredPos.set(car.position.x + lx0, car.position.y + oy1, car.position.z + oz1);
+      desiredLook.set(desiredPos.x + gx0 * 12, desiredPos.y + gy1 * 12, desiredPos.z + gz1 * 12);
+      desiredFov = view.rideFov;
       var hr = roll * 0.25, ch = Math.cos(hr), sh = Math.sin(hr);
-      desiredLook.set(desiredPos.x + ox, desiredPos.y + oy * ch - oz * sh, desiredPos.z + oy * sh + oz * ch);
       camera.up.set(0, ch, sh);
     }
 
@@ -6497,6 +6757,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     }
   }
   window.addEventListener('keydown', function (e) {
+    // Never hijack keys aimed at form controls or browser/system shortcuts (Ctrl/Cmd+P etc.)
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    var kt = e.target;
+    if (kt && (kt.isContentEditable || (kt.closest && kt.closest('input, select, textarea, [contenteditable="true"]')))) return;
     if (e.key === '1') setMode('orbit');
     else if (e.key === '2') setMode('follow');
     else if (e.key === '3') setMode('ride');
@@ -6993,6 +7257,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (!rg || rg.start <= dist + 1) return;
     dist = rg.start + 6;
     stopPending = false; stopState = 'cruise'; stopTimer = 0; speedF = 1; doorT = 0;
+    for (var jb = 0; jb < boarders.length; jb++) boarders[jb].mesh.visible = false;
     tunnelPending = false; tunnelGroup.visible = false; tunnelMound.visible = false;
     while (crossIdx + 1 < regions.length && dist >= regions[crossIdx + 1].start) crossIdx++;
     currentBiome = regions[crossIdx].biome;
@@ -7117,7 +7382,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     if (mode !== 'ride') setMode('ride');
     rideCarIndex = (rideCarIndex + d + CAR_THEMES.length) % CAR_THEMES.length;
     snapNext = true;
-    view.tYaw = -0.38; view.tPitch = 0.04; view.yaw = -0.38; view.pitch = 0.04;
+    applyRideSeatView(rideCarIndex, true);
     updateCarNav();
     carStepSound();
     toast('车厢 \u00b7 ' + CAR_THEMES[rideCarIndex].name);
@@ -7495,6 +7760,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
         for (var bdi = 0; bdi < boarders.length; bdi++) {
           boarders[bdi].mesh.visible = true;
           boarders[bdi].mesh.scale.set(1, 1, 1);
+          boarders[bdi].mesh.position.set(boarders[bdi].x0, HALT_PLATFORM_TOP, boarders[bdi].z0);
         }
       }
     } else if (stopState === 'dwell') {
@@ -7503,11 +7769,21 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       doorT = approach(doorT, 1, dt / 0.7, dt / 0.7);
       for (var bd = 0; bd < boarders.length; bd++) {
         var bdr = boarders[bd];
-        var wk2 = clamp((6.5 - stopTimer) / 4.2 - bdr.ph, 0, 1);
-        var ek = wk2 * wk2 * (3 - 2 * wk2);
-        bdr.mesh.position.set(lerp(bdr.x0, bdr.x1, ek), 0.9 + Math.abs(Math.sin(wk2 * 14)) * 0.05, lerp(bdr.z0, bdr.z1, ek));
-        var shrink = wk2 > 0.92 ? 1 - (wk2 - 0.92) / 0.08 : 1;
-        bdr.mesh.scale.set(1, Math.max(0.001, shrink), 1);
+        // Staggered start so everyone finishes boarding before doors close (within ~5.5 s)
+        var wk2 = clamp(((6.5 - stopTimer) - bdr.ph * 3) / 4.6, 0, 1);
+        var kOut = smooth(0, 0.75, wk2), kIn = smooth(0.75, 1, wk2);
+        var ca = cars[bdr.car], cy = ca.rotation.y;
+        // Exact door position on the carriage (local x=0, z=1.6) converted into haltGroup space
+        var doorWorldX = ca.position.x + 1.6 * Math.sin(cy);
+        var doorWorldZ = ca.position.z + 1.6 * Math.cos(cy);
+        var doorLX = doorWorldX - (haltTargetW - dist);
+        var x = lerp(bdr.x0, doorLX, kOut);
+        var zApproach = lerp(bdr.z0, doorWorldZ + 0.55, kOut);
+        var z = lerp(zApproach, doorWorldZ - 0.48, kIn);
+        // Feet stay on platform (1.34) then step up onto carriage floor (1.48) — no shrinking
+        var stepUp = smooth(doorWorldZ + 0.25, doorWorldZ - 0.25, z);
+        var walking = (wk2 > 0.001 && wk2 < 0.999) ? Math.abs(Math.sin(wk2 * 30)) * 0.025 : 0;
+        bdr.mesh.position.set(x, lerp(HALT_PLATFORM_TOP, 1.48, stepUp) + walking, z);
         if (wk2 >= 1) bdr.mesh.visible = false;
       }
       if (stopTimer <= 0) {
@@ -7535,7 +7811,7 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var dr = 0; dr < doors.length; dr++) {
       var panels = doors[dr].panels;
       for (var pn = 0; pn < panels.length; pn++) {
-        panels[pn].mesh.position.x = panels[pn].side * (0.63 + doorT * 1.28);
+        panels[pn].mesh.position.x = panels[pn].side * (0.5 + doorT * 1.0);
       }
     }
 
@@ -7570,7 +7846,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
       var trec = tiles[i];
       var half = tspan / 2;
       var px = (((trec.base - dist + half) % tspan) + tspan) % tspan - half;
-      if (px - trec.group.position.x > tspan * 0.5) {
+      // A tile is correctly placed only when its baked world centre (trec.w) matches
+      // the world coordinate where it is currently drawn (dist + px). This catches
+      // both back-edge wraps and arbitrary "直达" jumps of any distance.
+      if (Math.abs(trec.w - (dist + px)) > 0.5) {
         trec.w = dist + px;
         rebuildTile(trec);
       }
@@ -7610,7 +7889,12 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     for (var wm = 0; wm < windmillRotors.length; wm++) windmillRotors[wm].rotation.z -= dt * 0.7 * sway;
     for (var bt = 0; bt < boats.length; bt++) {
       var b = boats[bt];
-      b.group.position.y = b.baseY + waveHAt(b.group.position.x, b.group.position.z, t) * b.amp * sway;
+      // Sample the wave at the craft's true world phase (scene x + tile offset + dist),
+      // matching the water vertex shader's wp.x = modelMatrix.x + uDist and unbent z.
+      var bgx = b.group.parent ? b.group.parent.position.x : 0;
+      var bgz = b.group.parent ? b.group.parent.position.z : 0;
+      var bwx = b.group.position.x + bgx + dist, bwz = b.group.position.z + bgz;
+      b.group.position.y = b.baseY + waveHAt(bwx, bwz, t) * b.amp * sway;
       b.group.rotation.z = Math.sin(t * 0.9 + b.phase) * 0.03 * sway * (0.6 + b.amp);
       b.group.rotation.x = Math.cos(t * 0.7 + b.phase) * 0.025 * sway * b.amp;
     }
@@ -7840,8 +8124,9 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
     headSpot.intensity = 300 * headF;
     beam.material.opacity = 0.04 * headF + wx.fog * 0.03 * headF + tunnelF * 0.08 * headF;
     tunnelBulbMat.emissiveIntensity = 1.6 * (0.4 + 0.6 * tunnelF);
-    tunnelLight.intensity = 70 * tunnelF;
-    tunnelLight.position.x = clamp(-tunnelX, -24, 24);
+    tunnelLight.intensity = tunnelGroup.visible ? 70 * tunnelF : 0;
+    // Equivalent world position to when it was parented to tunnelGroup (x = tunnelX)
+    tunnelLight.position.set(tunnelX + clamp(-tunnelX, -24, 24), 6.2, 0);
     for (var cq = 0; cq < carLights.length; cq++) {
       var activeCar = (cq >> 1) === rideCarIndex && mode === 'ride';
       carLights[cq].intensity = (activeCar ? ((cq & 1) ? 0.5 : 2.5) : 0) * carriageF;
@@ -8004,6 +8289,10 @@ function(t,e){"object"==typeof exports&&"undefined"!=typeof module?e(exports):"f
   }
 
   resize();
+  // Pre-compile occasional structures against the full scene light rig so first tunnel
+  // entry or volcano eruption never compiles their shaders mid-flight.
+  renderer.compile(tunnelGroup, camera, scene);
+  renderer.compile(volcanoGroup, camera, scene);
   computeCamera(0.016, 0);
   animate();
 })();</script>
